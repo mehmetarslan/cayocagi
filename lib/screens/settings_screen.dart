@@ -1,0 +1,287 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+
+import '../format.dart';
+import '../main.dart';
+import '../widgets.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ayarlar')),
+      body: ListView(
+        children: [
+          const _Header('Ödeme'),
+          ListTile(
+            leading: const Icon(Icons.payments_outlined),
+            title: const Text('Aylık ücret'),
+            subtitle: Text(
+              '${money(store.currentGeneralFee)} (özel ücreti olmayan herkes için)',
+            ),
+            onTap: () => _editFee(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.event_available_outlined),
+            title: const Text('Son ödeme günü'),
+            subtitle: Text(
+              'Her ayın ${store.dueDay}. günü. Sonrasında ödemeyenler için uyarı gösterilir.',
+            ),
+            onTap: () => _editDueDay(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.savings_outlined),
+            title: const Text('Kasa devri (açılış bakiyesi)'),
+            subtitle: Text(
+              '${money(store.openingBalance)} • Uygulamadan önce kasada olan para',
+            ),
+            onTap: () => _editOpening(context),
+          ),
+          const _Header('Yedekleme'),
+          ListTile(
+            leading: const Icon(Icons.upload_outlined),
+            title: const Text('Yedeği kopyala'),
+            subtitle: const Text(
+              'Tüm veriyi panoya kopyalar. Kendinize mesaj/e-posta olarak saklayın.',
+            ),
+            onTap: () => copyToClipboard(
+              context,
+              store.exportBackup(),
+              message: 'Yedek panoya kopyalandı',
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.download_outlined),
+            title: const Text('Yedekten geri yükle'),
+            subtitle: const Text('Kopyaladığınız yedek metnini yapıştırın'),
+            onTap: () => _import(context),
+          ),
+          const _Header('Tehlikeli bölge'),
+          ListTile(
+            leading: Icon(Icons.delete_forever_outlined, color: cs.error),
+            title: Text('Tüm verileri sil', style: TextStyle(color: cs.error)),
+            onTap: () async {
+              final ok = await confirm(
+                context,
+                title: 'Tüm veriler silinsin mi?',
+                message:
+                    'Kişiler, ödemeler ve harcamalar kalıcı olarak silinir. '
+                    'Önce yedek almanız önerilir.',
+                okText: 'Hepsini sil',
+                destructive: true,
+              );
+              if (ok) {
+                await store.resetAll();
+                if (context.mounted) showSnack(context, 'Tüm veriler silindi');
+              }
+            },
+          ),
+          const SizedBox(height: 24),
+          const Center(child: Text('Çay Ocağı ☕')),
+          const SizedBox(height: 24),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editFee(BuildContext context) async {
+    final store = StoreScope.read(context);
+    final ctrl = TextEditingController(
+      text: moneyInput(store.currentGeneralFee),
+    );
+    final formKey = GlobalKey<FormState>();
+    var from = store.currentMonth;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Aylık ücret'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                MoneyField(
+                  controller: ctrl,
+                  label: 'Yeni ücret',
+                  autofocus: true,
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Geçerli olduğu ay'),
+                  subtitle: Text('${monthLabel(from)} ve sonrası'),
+                  trailing: const Icon(Icons.edit_calendar_outlined),
+                  onTap: () async {
+                    final m = await pickMonth(ctx, from);
+                    if (m != null) setState(() => from = m);
+                  },
+                ),
+                const Text(
+                  'Önceki ayların tutarı değişmez.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Vazgeç'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!formKey.currentState!.validate()) return;
+                store.setGeneralFee(parseMoney(ctrl.text)!, fromMonth: from);
+                Navigator.pop(ctx);
+              },
+              child: const Text('Kaydet'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editDueDay(BuildContext context) async {
+    final store = StoreScope.read(context);
+    final day = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Son ödeme günü'),
+        children: [
+          SizedBox(
+            width: 300,
+            height: 300,
+            child: GridView.count(
+              crossAxisCount: 7,
+              padding: const EdgeInsets.all(8),
+              children: [
+                for (var d = 1; d <= 28; d++)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(20),
+                    onTap: () => Navigator.pop(ctx, d),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: d == store.dueDay
+                          ? BoxDecoration(
+                              color: Theme.of(ctx).colorScheme.primary,
+                              shape: BoxShape.circle,
+                            )
+                          : null,
+                      child: Text(
+                        '$d',
+                        style: TextStyle(
+                          color: d == store.dueDay
+                              ? Theme.of(ctx).colorScheme.onPrimary
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (day != null) await store.setDueDay(day);
+  }
+
+  Future<void> _editOpening(BuildContext context) async {
+    final store = StoreScope.read(context);
+    final ctrl = TextEditingController(text: moneyInput(store.openingBalance));
+    final formKey = GlobalKey<FormState>();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Kasa devri'),
+        content: Form(
+          key: formKey,
+          child: MoneyField(controller: ctrl, label: 'Tutar', autofocus: true),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!formKey.currentState!.validate()) return;
+              store.setOpeningBalance(parseMoney(ctrl.text)!);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _import(BuildContext context) async {
+    final store = StoreScope.read(context);
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!context.mounted) return;
+    final ctrl = TextEditingController(text: clip?.text ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Yedekten geri yükle'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Mevcut verilerin YERİNE yedekteki veriler yüklenecek.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              maxLines: 6,
+              decoration: const InputDecoration(
+                hintText: 'Yedek metnini buraya yapıştırın',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Geri yükle'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await store.importBackup(ctrl.text);
+      if (context.mounted) showSnack(context, 'Yedek geri yüklendi');
+    } on FormatException catch (e) {
+      if (context.mounted) showSnack(context, e.message);
+    }
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.labelLarge
+          ?.copyWith(color: Theme.of(context).colorScheme.primary),
+    ),
+  );
+}

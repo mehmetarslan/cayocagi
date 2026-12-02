@@ -1,0 +1,125 @@
+name: Release
+
+# "v1.2.3" biçiminde bir etiket push'landığında APK + AAB derler ve
+# GitHub Releases sayfasında yeni bir sürüm yayınlar.
+# Elle çalıştırmak için: Actions > Release > Run workflow (sürüm girerek).
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Sürüm (ör. 1.2.0). Bu isimde bir etiket oluşturulur.'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Android sürümü yayınla
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sürüm bilgisini hesapla
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ github.event.inputs.version }}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          VERSION="${VERSION#v}"
+          if ! [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Sürüm X.Y.Z biçiminde olmalı (gelen: $VERSION)"; exit 1
+          fi
+          # 1.2.3 -> 10203 : her yeni sürümde artan versionCode
+          BUILD=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: pubspec.yaml
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: İmza anahtarını hazırla
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+            {
+              echo "storeFile=upload-keystore.jks"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } > android/key.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret'ı yok; APK debug anahtarıyla imzalanacak. Telefona kurulur ama sonraki sürümler üzerine güncelleme yapamayabilir. README'deki 'İmza anahtarı' bölümüne bakın."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: APK ve AAB derle
+        run: |
+          ARGS="--release --build-name=${{ steps.ver.outputs.version }} --build-number=${{ steps.ver.outputs.build }}"
+          flutter build apk $ARGS
+          flutter build apk $ARGS --split-per-abi
+          flutter build appbundle $ARGS
+
+      - name: Dosyaları adlandır
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk             dist/cayocagi-$V.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk   dist/cayocagi-$V-arm64-v8a.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/cayocagi-$V-armeabi-v7a.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk      dist/cayocagi-$V-x86_64.apk
+          cp build/app/outputs/bundle/release/app-release.aab          dist/cayocagi-$V.aab
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -la dist
+
+      - name: Sürüm notlarını hazırla
+        run: |
+          {
+            echo "## Kurulum"
+            echo
+            echo "Telefonunuzdan **cayocagi-${{ steps.ver.outputs.version }}.apk** dosyasını indirip açın."
+            echo "(İlk kurulumda \"bilinmeyen kaynaklardan yüklemeye izin ver\" onayı istenebilir.)"
+            echo
+            echo "- \`*-arm64-v8a.apk\`: daha küçük dosya, çoğu yeni telefon için"
+            echo "- \`*.aab\`: Google Play'e yüklemek için"
+            if [ "${{ steps.signing.outputs.signed }}" != "true" ]; then
+              echo
+              echo "> ⚠️ Bu sürüm debug anahtarıyla imzalandı. Önceki sürümün üzerine kurulmazsa, önce eski uygulamayı kaldırın (önce Ayarlar > Yedeği kopyala ile yedek alın)."
+            fi
+            echo
+          } > release-notes.md
+
+      - name: GitHub Release oluştur
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=${{ steps.ver.outputs.tag }}
+          gh release create "$TAG" dist/* \
+            --title "Çay Ocağı $TAG" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            --target "${{ github.sha }}"
