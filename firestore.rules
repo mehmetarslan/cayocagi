@@ -1,0 +1,82 @@
+rules_version = '2';
+
+// Çay Ocağı güvenlik kuralları.
+//
+// - Her ocak (ocaks/{id}) bir sahibe ve yönetici e-posta listesine sahiptir.
+// - Ocağın verisini yalnızca listedeki doğrulanmış Google hesapları okur/yazar.
+// - Yönetici listesini yalnızca sahip değiştirir; diğer yöneticiler yalnızca
+//   kendilerini listeden çıkarabilir (ocaktan ayrılma).
+// - Ocağı yalnızca sahip silebilir; sahiplik devredilemez.
+// - Tanımlı olmayan her yol reddedilir.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function ocakData(ocakId) {
+      return get(/databases/$(database)/documents/ocaks/$(ocakId)).data;
+    }
+
+    function isAdminOf(ocakId) {
+      return signedIn() && myEmail() in ocakData(ocakId).adminEmails;
+    }
+
+    function validOcak(d) {
+      return d.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'adminEmails', 'createdAt', 'settings'])
+        && d.keys().hasAll(['name', 'ownerUid', 'ownerEmail', 'adminEmails', 'settings'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && d.ownerUid is string && d.ownerEmail is string
+        && d.adminEmails is list && d.adminEmails.size() >= 1 && d.adminEmails.size() <= 20
+        && d.ownerEmail in d.adminEmails
+        && d.settings is map && d.settings.size() <= 10;
+    }
+
+    match /ocaks/{ocakId} {
+      function isOwner() {
+        return signedIn() && resource.data.ownerUid == request.auth.uid;
+      }
+
+      allow read: if signedIn() && myEmail() in resource.data.adminEmails;
+
+      allow create: if signedIn()
+        && validOcak(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == myEmail()
+        && request.resource.data.adminEmails == [myEmail()];
+
+      allow update: if signedIn()
+        && myEmail() in resource.data.adminEmails
+        && validOcak(request.resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.ownerEmail == resource.data.ownerEmail
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null)
+        && (
+          isOwner()
+          || request.resource.data.adminEmails == resource.data.adminEmails
+          || request.resource.data.adminEmails == resource.data.adminEmails.removeAll([myEmail()])
+        );
+
+      allow delete: if isOwner();
+
+      // Ocağın verisi: kişiler, ödemeler, harcamalar, gruplar.
+      match /{collection}/{docId} {
+        allow read: if collection in ['people', 'payments', 'expenses', 'groups']
+          && isAdminOf(ocakId);
+        allow create, update: if collection in ['people', 'payments', 'expenses', 'groups']
+          && isAdminOf(ocakId)
+          && request.resource.data.size() <= 20
+          && docId.size() <= 100;
+        allow delete: if collection in ['people', 'payments', 'expenses', 'groups']
+          && isAdminOf(ocakId);
+      }
+    }
+  }
+}

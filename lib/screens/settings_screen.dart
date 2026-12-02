@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../cloud/cloud_app.dart';
+import '../cloud/ocak_service.dart';
 import '../format.dart';
 import '../main.dart';
 import '../widgets.dart';
@@ -14,11 +16,13 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = StoreScope.of(context);
     final cs = Theme.of(context).colorScheme;
+    final session = SessionScope.maybeOf(context);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Ayarlar')),
       body: ListView(
         children: [
+          if (session != null) ..._cloudSection(context, session),
           const _Header('Ödeme'),
           ListTile(
             leading: const Icon(Icons.payments_outlined),
@@ -92,7 +96,12 @@ class SettingsScreen extends StatelessWidget {
           const _Header('Tehlikeli bölge'),
           ListTile(
             leading: Icon(Icons.delete_forever_outlined, color: cs.error),
-            title: Text('Tüm verileri sil', style: TextStyle(color: cs.error)),
+            title: Text(
+              session == null
+                  ? 'Tüm verileri sil'
+                  : 'Ocağın tüm verilerini sil',
+              style: TextStyle(color: cs.error),
+            ),
             onTap: () async {
               final ok = await confirm(
                 context,
@@ -115,6 +124,95 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  List<Widget> _cloudSection(BuildContext context, CloudSession session) {
+    final ocak = session.ocak;
+    final cs = Theme.of(context).colorScheme;
+    return [
+      const _Header('Çay ocağı'),
+      ListTile(
+        leading: const Icon(Icons.emoji_food_beverage_outlined),
+        title: Text(ocak?.name ?? ''),
+        subtitle: Text(
+          session.isOwner
+              ? 'Sahibi sizsiniz • adı değiştirmek için dokunun'
+              : 'Adı değiştirmek için dokunun',
+        ),
+        onTap: ocak == null ? null : () => _rename(context, session, ocak),
+      ),
+      ListTile(
+        leading: const Icon(Icons.admin_panel_settings_outlined),
+        title: const Text('Yöneticiler'),
+        subtitle: Text('${ocak?.adminEmails.length ?? 0} yönetici'),
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const AdminsScreen())),
+      ),
+      ListTile(
+        leading: const Icon(Icons.swap_horiz),
+        title: const Text('Başka ocağa geç'),
+        onTap: () => session.closeOcak(),
+      ),
+      ListTile(
+        leading: const Icon(Icons.logout),
+        title: const Text('Çıkış yap'),
+        subtitle: Text(session.user?.email ?? ''),
+        onTap: () => session.signOut(),
+      ),
+      if (session.isOwner && ocak != null)
+        ListTile(
+          leading: Icon(Icons.delete_forever_outlined, color: cs.error),
+          title: Text('Ocağı sil', style: TextStyle(color: cs.error)),
+          subtitle: const Text('Ocak ve tüm verisi herkes için silinir'),
+          onTap: () async {
+            final ok = await confirm(
+              context,
+              title: '"${ocak.name}" silinsin mi?',
+              message:
+                  'Kişiler, ödemeler, harcamalar ve yönetici listesi kalıcı olarak '
+                  'silinir; diğer yöneticiler de erişimini kaybeder. Önce yedek almanız önerilir.',
+              okText: 'Ocağı sil',
+              destructive: true,
+            );
+            if (!ok) return;
+            await session.closeOcak();
+            await session.ocaks.deleteOcak(ocak.id);
+          },
+        ),
+    ];
+  }
+
+  Future<void> _rename(
+    BuildContext context,
+    CloudSession session,
+    OcakInfo ocak,
+  ) async {
+    final ctrl = TextEditingController(text: ocak.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Ocak adı'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          maxLength: 60,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    await session.ocaks.rename(ocak.id, name);
   }
 
   Future<void> _editFee(BuildContext context) async {

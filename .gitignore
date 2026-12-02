@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firestore kural testleri
+firestore-tests/node_modules/
+firestore-debug.log
+firebase-debug.log
+ui-debug.log

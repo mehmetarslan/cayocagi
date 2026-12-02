@@ -1,4 +1,8 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'cloud/cloud_app.dart';
+import 'firebase_options.dart';
 
 import 'screens/cash_screen.dart';
 import 'screens/people_screen.dart';
@@ -8,9 +12,16 @@ import 'store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = AppStore();
-  await store.load();
-  runApp(CayOcagiApp(store: store));
+  if (CloudConfig.isConfigured) {
+    // Bulut modu: Google ile giriş, ocaklar Firestore'da.
+    await Firebase.initializeApp(options: CloudConfig.android);
+    runApp(CloudApp(session: CloudSession.firebase()));
+  } else {
+    // Firebase ayarları yoksa veriler yalnızca telefonda tutulur.
+    final store = AppStore();
+    await store.load();
+    runApp(CayOcagiApp(store: store));
+  }
 }
 
 /// Store'u widget ağacına verir; değişince bağlı ekranlar yeniden çizilir.
@@ -26,37 +37,43 @@ class StoreScope extends InheritedNotifier<AppStore> {
       context.getInheritedWidgetOfExactType<StoreScope>()!.notifier!;
 }
 
+ThemeData appTheme(Brightness brightness) => ThemeData(
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: const Color(0xFF8B4513), // çay rengi
+    brightness: brightness,
+  ),
+  useMaterial3: true,
+);
+
+/// Ortak MaterialApp ayarları (Türkçe, tema).
+MaterialApp buildMaterialApp({
+  required Widget home,
+  GlobalKey<NavigatorState>? navigatorKey,
+  TransitionBuilder? builder,
+}) => MaterialApp(
+  title: 'Çay Ocağı',
+  navigatorKey: navigatorKey,
+  debugShowCheckedModeBanner: false,
+  locale: const Locale('tr', 'TR'),
+  supportedLocales: const [Locale('tr', 'TR')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  theme: appTheme(Brightness.light),
+  darkTheme: appTheme(Brightness.dark),
+  builder: builder,
+  home: home,
+);
+
+/// Bulutsuz (yerel) mod uygulaması.
 class CayOcagiApp extends StatelessWidget {
   const CayOcagiApp({super.key, required this.store});
 
   final AppStore store;
 
   @override
-  Widget build(BuildContext context) {
-    const seed = Color(0xFF8B4513); // çay rengi
-    return StoreScope(
-      store: store,
-      child: MaterialApp(
-        title: 'Çay Ocağı',
-        debugShowCheckedModeBanner: false,
-        locale: const Locale('tr', 'TR'),
-        supportedLocales: const [Locale('tr', 'TR')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: seed),
-          useMaterial3: true,
-        ),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: seed,
-            brightness: Brightness.dark,
-          ),
-          useMaterial3: true,
-        ),
-        home: const HomeShell(),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => StoreScope(
+    store: store,
+    child: buildMaterialApp(home: const HomeShell()),
+  );
 }
 
 class HomeShell extends StatefulWidget {

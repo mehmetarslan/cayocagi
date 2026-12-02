@@ -40,3 +40,27 @@ jobs:
           name: cayocagi-ci-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7
+
+  firestore-rules:
+    name: Firestore güvenlik kuralları testi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: firestore-tests/package-lock.json
+
+      - name: Emülatörde kural testleri
+        working-directory: firestore-tests
+        run: |
+          npm ci
+          npm test
+

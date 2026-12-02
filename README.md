@@ -56,6 +56,51 @@ Kimin ödediğini, kimin ödemediğini, kasada ne kadar para olduğunu tek ekran
 Veriler telefonda saklanır; internet veya sunucu gerekmez. Telefon değiştirirken
 **Ayarlar › Yedeği kopyala** ile alınan metni yeni telefonda **Yedekten geri yükle** ile yükleyin.
 
+## Bulut (Firebase) ve çoklu ocak
+
+Uygulama Firebase ile bulutta çalışır (ücretsiz Spark planı yeterlidir):
+
+- **Google ile giriş** zorunludur. Kullanıcı birden fazla çay ocağında yönetici olabilir.
+- Ocağı kuran kişi **sahip** olur ve başka yöneticileri **e-posta adresiyle** ekler/çıkarır.
+  Eklenen kişi o Google hesabıyla girince ocağı listesinde görür.
+- Tüm yöneticiler kişi, ödeme, harcama ve grupları **eş zamanlı** düzenler; değişiklikler
+  diğer telefonlara anında yansır. İnternet yokken de çalışır, bağlantı gelince eşitlenir.
+- Bulut öncesinden telefonda kalan veriler, ilk ocak kurulurken buluta aktarılabilir.
+- `lib/firebase_options.dart` boşsa uygulama eskisi gibi yalnızca telefonda (girişsiz) çalışır.
+
+### Güvenlik
+
+Yetkiler sunucuda [`firestore.rules`](firestore.rules) ile uygulanır:
+
+- Bir ocağın verisini yalnızca yönetici listesindeki **doğrulanmış** Google hesapları okur/yazar.
+- Yönetici ekleme/çıkarma ve ocağı silme yalnızca **sahibe** aittir; diğer yöneticiler yalnızca
+  kendilerini çıkarabilir (ocaktan ayrılma). Sahiplik ele geçirilemez.
+- Tanımlı olmayan her yol ve alan reddedilir.
+
+Kurallar CI'da Firestore emülatörüne karşı saldırı senaryolarıyla test edilir
+(`firestore-tests/`). Yerelde çalıştırmak için (Node 22 + Java 21):
+
+```bash
+cd firestore-tests && npm ci && npm test
+```
+
+### Firebase projesini kurma (bir kez)
+
+1. [Firebase konsolunda](https://console.firebase.google.com) proje oluşturun.
+2. **Authentication › Sign-in method › Google**'ı etkinleştirin.
+3. **Firestore Database › Veritabanı oluştur** (konum: `eur3`, üretim modu).
+4. **Firestore › Kurallar** sekmesine [`firestore.rules`](firestore.rules) içeriğini yapıştırıp **Yayınla**.
+5. **Proje ayarları › Android uygulaması ekle**: paket `com.mehmetarslan.cayocagi`, imza
+   anahtarının SHA-1 ve SHA-256 parmak izleri
+   (`keytool -list -v -keystore upload-keystore.jks -alias upload`).
+6. `google-services.json` dosyasını indirip ayarları koda işleyin:
+
+```bash
+python3 scripts/firebase_config.py ~/Downloads/google-services.json
+```
+
+> Google Play'e yüklerseniz Play Console › App signing sayfasındaki SHA-1'i de Firebase'e ekleyin.
+
 ## Kurulum (kullanıcı için)
 
 1. GitHub'da **Releases** sayfasından son sürümdeki `cayocagi-X.Y.Z.apk` dosyasını telefona indirin.

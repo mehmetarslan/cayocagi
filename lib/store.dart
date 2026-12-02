@@ -6,17 +6,65 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 
+/// Verinin nereye kaydedileceğini soyutlar (telefon veya bulut).
+abstract class StoreSync {
+  /// İlk veriyi yükler ve (bulutta) uzaktan gelen değişiklikleri dinlemeye başlar.
+  Future<void> attach(AppStore store);
+
+  /// Store'daki değişiklikleri kalıcı hale getirir.
+  Future<void> push(AppStore store);
+
+  void dispose() {}
+}
+
+/// Tüm veriyi telefonda tek bir JSON olarak saklar (bulutsuz mod ve testler).
+class LocalSync implements StoreSync {
+  static const storageKey = 'cayocagi_data_v1';
+  SharedPreferences? _prefs;
+
+  @override
+  Future<void> attach(AppStore store) async {
+    _prefs = await SharedPreferences.getInstance();
+    final raw = _prefs!.getString(storageKey);
+    if (raw != null) {
+      store.replaceAllFromJson(jsonDecode(raw) as Map<String, dynamic>);
+    }
+  }
+
+  @override
+  Future<void> push(AppStore store) async {
+    await _prefs?.setString(storageKey, jsonEncode(store.toJson()));
+  }
+
+  @override
+  void dispose() {}
+
+  /// Telefonda eski (bulut öncesi) veri var mı? Varsa JSON'unu döner.
+  static Future<Map<String, dynamic>?> readLegacy() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(storageKey);
+    if (raw == null) return null;
+    final j = jsonDecode(raw) as Map<String, dynamic>;
+    final hasData = [
+      'people',
+      'expenses',
+    ].any((k) => ((j[k] as List?) ?? const []).isNotEmpty);
+    return hasData ? j : null;
+  }
+}
+
 /// Uygulamanın tüm verisi ve iş kuralları.
 /// Veriler cihazda (SharedPreferences) tek bir JSON olarak saklanır.
 class AppStore extends ChangeNotifier {
-  AppStore({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  AppStore({DateTime Function()? clock, StoreSync? sync})
+    : _clock = clock ?? DateTime.now,
+      sync = sync ?? LocalSync();
 
-  static const _storageKey = 'cayocagi_data_v1';
+  final StoreSync sync;
   static const defaultFee = 300.0;
   static const defaultDueDay = 10;
 
   final DateTime Function() _clock;
-  SharedPreferences? _prefs;
 
   final List<Person> people = [];
   final List<Payment> payments = [];
@@ -51,14 +99,93 @@ class AppStore extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   Future<void> load() async {
-    _prefs = await SharedPreferences.getInstance();
-    final raw = _prefs!.getString(_storageKey);
-    if (raw != null) {
-      _fromJson(jsonDecode(raw) as Map<String, dynamic>);
-    }
+    await sync.attach(this);
     _afterLoad();
     notifyListeners();
   }
+
+  @override
+  void dispose() {
+    sync.dispose();
+    super.dispose();
+  }
+
+  /// Tüm veriyi JSON'dan değiştirir (yerel yükleme, yedekten dönüş).
+  void replaceAllFromJson(Map<String, dynamic> j) => _fromJson(j);
+
+  // --- Bulut senkronu için koleksiyon bazlı erişim ---------------------------
+
+  static const collections = ['people', 'payments', 'expenses', 'groups'];
+
+  /// Koleksiyondaki kayıtlar: belge kimliği -> JSON.
+  Map<String, Map<String, dynamic>> collectionDocs(String name) =>
+      switch (name) {
+        'people' => {for (final p in people) p.id: p.toJson()},
+        'payments' => {
+          for (final p in payments) '${p.personId}_${p.month}': p.toJson(),
+        },
+        'expenses' => {for (final e in expenses) e.id: e.toJson()},
+        'groups' => {for (final g in groups) g.id: g.toJson()},
+        _ => throw ArgumentError(name),
+      };
+
+  /// Uzaktan gelen koleksiyon içeriğiyle yerel listeyi değiştirir.
+  void setCollectionFromRemote(String name, List<Map<String, dynamic>> docs) {
+    switch (name) {
+      case 'people':
+        people
+          ..clear()
+          ..addAll(docs.map(Person.fromJson));
+      case 'payments':
+        payments
+          ..clear()
+          ..addAll(docs.map(Payment.fromJson));
+      case 'expenses':
+        expenses
+          ..clear()
+          ..addAll(docs.map(Expense.fromJson));
+      case 'groups':
+        groups
+          ..clear()
+          ..addAll(
+            docs.map(PayGroup.fromJson).where((g) => g.feeHistory.isNotEmpty),
+          );
+    }
+    notifyListeners();
+  }
+
+  /// Ocağa ait ayarlar (ücret geçmişi, son ödeme günü, kalemler...).
+  Map<String, dynamic> settingsJson() => {
+    'dueDay': dueDay,
+    'openingBalance': openingBalance,
+    'feeHistory': feeHistory.map((e) => e.toJson()).toList(),
+    'expenseCategories': expenseCategories,
+  };
+
+  void setSettingsFromRemote(Map<String, dynamic> j) {
+    dueDay = (j['dueDay'] as num?)?.toInt() ?? defaultDueDay;
+    openingBalance = (j['openingBalance'] as num?)?.toDouble() ?? 0;
+    final fees = ((j['feeHistory'] as List?) ?? const [])
+        .cast<Map<String, dynamic>>()
+        .map(FeeChange.fromJson)
+        .toList();
+    feeHistory
+      ..clear()
+      ..addAll(
+        fees.isEmpty
+            ? [FeeChange(fromMonth: '2000-01', fee: defaultFee)]
+            : fees,
+      )
+      ..sort((a, b) => a.fromMonth.compareTo(b.fromMonth));
+    final cats = (j['expenseCategories'] as List?)?.cast<String>();
+    expenseCategories
+      ..clear()
+      ..addAll(cats ?? defaultCategories);
+    notifyListeners();
+  }
+
+  /// Bulutta eksik ödeme ücretlerini tamamlamak gibi yükleme sonrası düzeltmeler.
+  void afterLoad() => _afterLoad();
 
   /// Eksik varsayılanları tamamlar, eski sürüm verisini günceller.
   void _afterLoad() {
@@ -75,7 +202,7 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _save() async {
     notifyListeners();
-    await _prefs?.setString(_storageKey, jsonEncode(toJson()));
+    await sync.push(this);
   }
 
   Map<String, dynamic> toJson() => {
@@ -93,7 +220,7 @@ class AppStore extends ChangeNotifier {
   void _fromJson(Map<String, dynamic> j) {
     List<Map<String, dynamic>> list(String k) =>
         ((j[k] as List?) ?? const []).cast<Map<String, dynamic>>();
-    dueDay = (j['dueDay'] as int?) ?? defaultDueDay;
+    dueDay = (j['dueDay'] as num?)?.toInt() ?? defaultDueDay;
     openingBalance = (j['openingBalance'] as num?)?.toDouble() ?? 0;
     feeHistory
       ..clear()
@@ -127,7 +254,7 @@ class AppStore extends ChangeNotifier {
     try {
       decoded = jsonDecode(text) as Map<String, dynamic>;
       // Önce ayrı bir nesnede deneyerek doğrula.
-      AppStore()._fromJson(decoded);
+      AppStore(sync: _NoSync())._fromJson(decoded);
     } catch (e) {
       throw const FormatException('Yedek metni okunamadı.');
     }
@@ -650,4 +777,13 @@ class MonthSummary {
 
   double get remaining => (expected - collected).clamp(0, double.infinity);
   double get progress => expected <= 0 ? 1 : (collected / expected).clamp(0, 1);
+}
+
+class _NoSync implements StoreSync {
+  @override
+  Future<void> attach(AppStore store) async {}
+  @override
+  Future<void> push(AppStore store) async {}
+  @override
+  void dispose() {}
 }
