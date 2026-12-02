@@ -22,6 +22,20 @@ class AppStore extends ChangeNotifier {
   final List<Payment> payments = [];
   final List<Expense> expenses = [];
   final List<FeeChange> feeHistory = [];
+  final List<PayGroup> groups = [];
+
+  /// Harcama kalemleri (kullanıcı ekleyip silebilir).
+  final List<String> expenseCategories = [...defaultCategories];
+
+  static const defaultCategories = [
+    'Çay',
+    'Şeker',
+    'Bardak',
+    'Su',
+    'Kahve',
+    'Ihlamur',
+    'Yeşil çay',
+  ];
 
   /// Ayın kaçına kadar ödeme yapılmalı.
   int dueDay = defaultDueDay;
@@ -42,10 +56,21 @@ class AppStore extends ChangeNotifier {
     if (raw != null) {
       _fromJson(jsonDecode(raw) as Map<String, dynamic>);
     }
+    _afterLoad();
+    notifyListeners();
+  }
+
+  /// Eksik varsayılanları tamamlar, eski sürüm verisini günceller.
+  void _afterLoad() {
     if (feeHistory.isEmpty) {
       feeHistory.add(FeeChange(fromMonth: '2000-01', fee: defaultFee));
     }
-    notifyListeners();
+    // v1.0 kayıtlarında ödeme anındaki ücret yoktu: şimdiki kurala göre doldur.
+    for (final pay in payments) {
+      if (pay.fee != null || pay.exempt) continue;
+      final person = personById(pay.personId);
+      if (person != null) pay.fee = feeFor(person, pay.month);
+    }
   }
 
   Future<void> _save() async {
@@ -54,10 +79,12 @@ class AppStore extends ChangeNotifier {
   }
 
   Map<String, dynamic> toJson() => {
-    'version': 1,
+    'version': 2,
     'dueDay': dueDay,
     'openingBalance': openingBalance,
     'feeHistory': feeHistory.map((e) => e.toJson()).toList(),
+    'groups': groups.map((e) => e.toJson()).toList(),
+    'expenseCategories': expenseCategories,
     'people': people.map((e) => e.toJson()).toList(),
     'payments': payments.map((e) => e.toJson()).toList(),
     'expenses': expenses.map((e) => e.toJson()).toList(),
@@ -72,6 +99,14 @@ class AppStore extends ChangeNotifier {
       ..clear()
       ..addAll(list('feeHistory').map(FeeChange.fromJson));
     feeHistory.sort((a, b) => a.fromMonth.compareTo(b.fromMonth));
+    groups
+      ..clear()
+      ..addAll(list('groups').map(PayGroup.fromJson))
+      ..removeWhere((g) => g.feeHistory.isEmpty);
+    final cats = (j['expenseCategories'] as List?)?.cast<String>();
+    expenseCategories
+      ..clear()
+      ..addAll(cats ?? defaultCategories);
     people
       ..clear()
       ..addAll(list('people').map(Person.fromJson));
@@ -97,9 +132,7 @@ class AppStore extends ChangeNotifier {
       throw const FormatException('Yedek metni okunamadı.');
     }
     _fromJson(decoded);
-    if (feeHistory.isEmpty) {
-      feeHistory.add(FeeChange(fromMonth: '2000-01', fee: defaultFee));
-    }
+    _afterLoad();
     await _save();
   }
 
@@ -107,6 +140,10 @@ class AppStore extends ChangeNotifier {
     people.clear();
     payments.clear();
     expenses.clear();
+    groups.clear();
+    expenseCategories
+      ..clear()
+      ..addAll(defaultCategories);
     feeHistory
       ..clear()
       ..add(FeeChange(fromMonth: '2000-01', fee: defaultFee));
@@ -133,7 +170,92 @@ class AppStore extends ChangeNotifier {
 
   double get currentGeneralFee => generalFeeFor(currentMonth);
 
-  double feeFor(Person p, MonthKey m) => p.customFee ?? generalFeeFor(m);
+  /// Kişinin o ay için ücreti. Öncelik: kişiye özel > grup > genel ücret.
+  double feeFor(Person p, MonthKey m) =>
+      p.customFee ?? groupById(p.groupId)?.feeFor(m) ?? generalFeeFor(m);
+
+  /// O ay beklenen tutar: ödeme kaydedildiyse o andaki ücret, yoksa güncel kural.
+  double dueFor(Person p, MonthKey m) =>
+      paymentFor(p.id, m)?.fee ?? feeFor(p, m);
+
+  /// Ücretin nereden geldiğini anlatan kısa metin.
+  String feeSourceOf(Person p) {
+    if (p.customFee != null) return 'kişiye özel';
+    final g = groupById(p.groupId);
+    return g != null ? g.name : 'genel ücret';
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ödeme grupları
+  // ---------------------------------------------------------------------------
+
+  List<PayGroup> get sortedGroups =>
+      [...groups]
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+
+  PayGroup? groupById(String? id) {
+    if (id == null) return null;
+    for (final g in groups) {
+      if (g.id == id) return g;
+    }
+    return null;
+  }
+
+  List<Person> membersOfGroup(PayGroup g) =>
+      people.where((p) => p.groupId == g.id).toList()..sort(_byName);
+
+  Future<PayGroup> addGroup(String name, double fee) async {
+    final g = PayGroup(
+      id: _newId(),
+      name: name.trim(),
+      // Yeni grubun ücreti geçmiş aylar için de geçerli sayılır;
+      // önceden kaydedilmiş ödemeler kendi ücretini koruduğu için bozulmaz.
+      feeHistory: [FeeChange(fromMonth: '2000-01', fee: fee)],
+    );
+    groups.add(g);
+    await _save();
+    return g;
+  }
+
+  Future<void> renameGroup(PayGroup g, String name) async {
+    g.name = name.trim();
+    await _save();
+  }
+
+  /// Grubun ücretini [fromMonth] ayından itibaren değiştirir.
+  Future<void> setGroupFee(
+    PayGroup g,
+    double fee, {
+    MonthKey? fromMonth,
+  }) async {
+    final from = fromMonth ?? currentMonth;
+    g.feeHistory
+      ..removeWhere((f) => f.fromMonth.compareTo(from) >= 0)
+      ..add(FeeChange(fromMonth: from, fee: fee))
+      ..sort((a, b) => a.fromMonth.compareTo(b.fromMonth));
+    await _save();
+  }
+
+  /// Grubun üyelerini belirler: [personIds] gruba alınır, diğer üyeler çıkarılır.
+  Future<void> setGroupMembers(PayGroup g, Set<String> personIds) async {
+    for (final p in people) {
+      if (personIds.contains(p.id)) {
+        p.groupId = g.id;
+      } else if (p.groupId == g.id) {
+        p.groupId = null;
+      }
+    }
+    await _save();
+  }
+
+  /// Grubu siler; üyeleri grupsuz kalır (genel ücrete döner).
+  Future<void> deleteGroup(PayGroup g) async {
+    for (final p in people) {
+      if (p.groupId == g.id) p.groupId = null;
+    }
+    groups.removeWhere((x) => x.id == g.id);
+    await _save();
+  }
 
   /// Genel ücreti [fromMonth] ayından itibaren değiştirir; önceki aylar etkilenmez.
   Future<void> setGeneralFee(double fee, {MonthKey? fromMonth}) async {
@@ -183,6 +305,7 @@ class AppStore extends ChangeNotifier {
     String phone = '',
     String note = '',
     double? customFee,
+    String? groupId,
     MonthKey? startMonth,
   }) async {
     final p = Person(
@@ -191,6 +314,7 @@ class AppStore extends ChangeNotifier {
       phone: phone.trim(),
       note: note.trim(),
       customFee: customFee,
+      groupId: groupId,
       startMonth: startMonth ?? currentMonth,
     );
     people.add(p);
@@ -204,6 +328,7 @@ class AppStore extends ChangeNotifier {
     required String phone,
     required String note,
     required double? customFee,
+    required String? groupId,
     required MonthKey startMonth,
   }) async {
     p
@@ -211,6 +336,7 @@ class AppStore extends ChangeNotifier {
       ..phone = phone.trim()
       ..note = note.trim()
       ..customFee = customFee
+      ..groupId = groupId
       ..startMonth = startMonth;
     await _save();
   }
@@ -266,7 +392,7 @@ class AppStore extends ChangeNotifier {
     if (pay != null && pay.exempt) return PayStatus.exempt;
     final paid = pay?.amount ?? 0;
     if (paid <= 0) return PayStatus.unpaid;
-    if (paid + 0.001 < feeFor(p, m)) return PayStatus.partial;
+    if (paid + 0.001 < dueFor(p, m)) return PayStatus.partial;
     return PayStatus.paid;
   }
 
@@ -275,7 +401,7 @@ class AppStore extends ChangeNotifier {
     if (!p.isMemberIn(m)) return 0;
     final pay = paymentFor(p.id, m);
     if (pay != null && pay.exempt) return 0;
-    final r = feeFor(p, m) - (pay?.amount ?? 0);
+    final r = dueFor(p, m) - (pay?.amount ?? 0);
     return r > 0 ? r : 0;
   }
 
@@ -283,11 +409,18 @@ class AppStore extends ChangeNotifier {
     final pay = paymentFor(p.id, m);
     if (pay == null) {
       payments.add(
-        Payment(personId: p.id, month: m, amount: amount, date: now),
+        Payment(
+          personId: p.id,
+          month: m,
+          amount: amount,
+          fee: feeFor(p, m),
+          date: now,
+        ),
       );
     } else {
       pay
         ..amount = amount
+        ..fee = pay.exempt ? feeFor(p, m) : (pay.fee ?? feeFor(p, m))
         ..exempt = false
         ..date = now;
     }
@@ -295,7 +428,7 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> markPaidFull(Person p, MonthKey m) =>
-      setPayment(p, m, feeFor(p, m));
+      setPayment(p, m, dueFor(p, m));
 
   Future<void> setExempt(Person p, MonthKey m) async {
     final pay = paymentFor(p.id, m);
@@ -347,7 +480,7 @@ class AppStore extends ChangeNotifier {
         exemptCount++;
         continue;
       }
-      expected += feeFor(p, m);
+      expected += dueFor(p, m);
       if (st == PayStatus.paid) {
         paidCount++;
       } else {
@@ -407,16 +540,18 @@ class AppStore extends ChangeNotifier {
       .where((e) => monthKeyOf(e.date) == m)
       .fold(0.0, (s, e) => s + e.amount);
 
-  Future<void> addExpense(
-    String description,
-    double amount,
-    DateTime date,
-  ) async {
+  Future<void> addExpense({
+    required String category,
+    String note = '',
+    required double amount,
+    required DateTime date,
+  }) async {
     expenses.add(
       Expense(
         id: _newId(),
         date: date,
-        description: description.trim(),
+        category: category.trim(),
+        description: note.trim(),
         amount: amount,
       ),
     );
@@ -424,13 +559,15 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> updateExpense(
-    Expense e,
-    String description,
-    double amount,
-    DateTime date,
-  ) async {
+    Expense e, {
+    required String category,
+    String note = '',
+    required double amount,
+    required DateTime date,
+  }) async {
     e
-      ..description = description.trim()
+      ..category = category.trim()
+      ..description = note.trim()
       ..amount = amount
       ..date = date;
     await _save();
@@ -439,6 +576,56 @@ class AppStore extends ChangeNotifier {
   Future<void> deleteExpense(Expense e) async {
     expenses.removeWhere((x) => x.id == e.id);
     await _save();
+  }
+
+  /// Verilen aylardaki harcamaların kalem bazında toplamı (büyükten küçüğe).
+  List<(String, double)> expensesByCategory(Iterable<MonthKey> months) {
+    final set = months.toSet();
+    final totals = <String, double>{};
+    for (final e in expenses) {
+      if (!set.contains(monthKeyOf(e.date))) continue;
+      final key = e.category ?? 'Diğer';
+      totals[key] = (totals[key] ?? 0) + e.amount;
+    }
+    return totals.entries.map((e) => (e.key, e.value)).toList()
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Harcama kalemleri
+  // ---------------------------------------------------------------------------
+
+  bool hasCategory(String name) => expenseCategories.any(
+    (c) => c.toLowerCase() == name.trim().toLowerCase(),
+  );
+
+  Future<void> addCategory(String name) async {
+    if (name.trim().isEmpty || hasCategory(name)) return;
+    expenseCategories.add(name.trim());
+    await _save();
+  }
+
+  /// Kalemi yeniden adlandırır; o kalemdeki eski harcamalar da güncellenir.
+  Future<void> renameCategory(String oldName, String newName) async {
+    final i = expenseCategories.indexOf(oldName);
+    if (i < 0 || newName.trim().isEmpty) return;
+    expenseCategories[i] = newName.trim();
+    for (final e in expenses) {
+      if (e.category == oldName) e.category = newName.trim();
+    }
+    await _save();
+  }
+
+  /// Kalemi listeden kaldırır; geçmiş harcamalar olduğu gibi kalır.
+  Future<void> removeCategory(String name) async {
+    expenseCategories.remove(name);
+    await _save();
+  }
+
+  void reorderCategory(int oldIndex, int newIndex) {
+    final c = expenseCategories.removeAt(oldIndex);
+    expenseCategories.insert(newIndex, c);
+    _save();
   }
 }
 

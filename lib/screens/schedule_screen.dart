@@ -9,7 +9,10 @@ import 'person_detail_screen.dart';
 
 /// Aylık ödeme çizelgesi: kim ödedi, kim ödemedi, toplam ne kadar.
 class ScheduleScreen extends StatefulWidget {
-  const ScheduleScreen({super.key});
+  const ScheduleScreen({super.key, this.bottomBar});
+
+  /// Ana ekrandaki alt menü (sekme ekranı olarak açıldığında).
+  final Widget? bottomBar;
 
   @override
   State<ScheduleScreen> createState() => _ScheduleScreenState();
@@ -37,6 +40,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     }).toList();
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
+      bottomNavigationBar: widget.bottomBar,
       appBar: AppBar(
         title: const Text('Aylık Çizelge'),
         actions: [
@@ -55,7 +60,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 8),
         children: [
           MonthSwitcher(
             month: month,

@@ -75,58 +75,61 @@ class _HomeShellState extends State<HomeShell> {
     final unpaid = store.summaryOf(store.currentMonth).unpaid.length;
     final debtors = store.debtors.length;
 
-    return Scaffold(
-      body: IndexedStack(
-        index: _index,
-        children: const [
-          ScheduleScreen(),
-          PeopleScreen(),
-          CashScreen(),
-          ReportsScreen(),
-        ],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: [
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: unpaid > 0,
-              label: Text('$unpaid'),
-              child: const Icon(Icons.calendar_month_outlined),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: unpaid > 0,
-              label: Text('$unpaid'),
-              child: const Icon(Icons.calendar_month),
-            ),
-            label: 'Çizelge',
+    // Her sekme kendi Scaffold'unu kurar ve alt menüyü kendisi taşır.
+    // (İç içe Scaffold kullanmak bazı telefonlarda listenin altında
+    // boşluk kalmasına yol açıyordu.)
+    final bar = NavigationBar(
+      selectedIndex: _index,
+      onDestinationSelected: (i) {
+        // Gizlenen sekmede açık kalan klavyeyi/odaklanmayı kapat.
+        FocusManager.instance.primaryFocus?.unfocus();
+        setState(() => _index = i);
+      },
+      destinations: [
+        NavigationDestination(
+          icon: Badge(
+            isLabelVisible: unpaid > 0,
+            label: Text('$unpaid'),
+            child: const Icon(Icons.calendar_month_outlined),
           ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: debtors > 0,
-              label: Text('$debtors'),
-              child: const Icon(Icons.people_outline),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: debtors > 0,
-              label: Text('$debtors'),
-              child: const Icon(Icons.people),
-            ),
-            label: 'Kişiler',
+          selectedIcon: Badge(
+            isLabelVisible: unpaid > 0,
+            label: Text('$unpaid'),
+            child: const Icon(Icons.calendar_month),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet),
-            label: 'Kasa',
+          label: 'Çizelge',
+        ),
+        NavigationDestination(
+          icon: Badge(
+            isLabelVisible: debtors > 0,
+            label: Text('$debtors'),
+            child: const Icon(Icons.people_outline),
           ),
-          const NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart),
-            label: 'Rapor',
+          selectedIcon: Badge(
+            isLabelVisible: debtors > 0,
+            label: Text('$debtors'),
+            child: const Icon(Icons.people),
           ),
-        ],
-      ),
+          label: 'Kişiler',
+        ),
+        const NavigationDestination(
+          icon: Icon(Icons.account_balance_wallet_outlined),
+          selectedIcon: Icon(Icons.account_balance_wallet),
+          label: 'Kasa',
+        ),
+        const NavigationDestination(
+          icon: Icon(Icons.bar_chart_outlined),
+          selectedIcon: Icon(Icons.bar_chart),
+          label: 'Rapor',
+        ),
+      ],
     );
+
+    return switch (_index) {
+      0 => ScheduleScreen(bottomBar: bar),
+      1 => PeopleScreen(bottomBar: bar),
+      2 => CashScreen(bottomBar: bar),
+      _ => ReportsScreen(bottomBar: bar),
+    };
   }
 }

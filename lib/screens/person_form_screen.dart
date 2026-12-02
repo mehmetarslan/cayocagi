@@ -28,6 +28,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
   );
   late bool _customFee = widget.person?.customFee != null;
   MonthKey? _startMonth;
+  late String? _groupId = widget.person?.groupId;
 
   @override
   void dispose() {
@@ -106,13 +107,46 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
                 if (m != null) setState(() => _startMonth = m);
               },
             ),
+            const SizedBox(height: 4),
+            DropdownButtonFormField<String?>(
+              initialValue: store.groupById(_groupId)?.id,
+              decoration: const InputDecoration(
+                labelText: 'Ödeme grubu',
+                prefixIcon: Icon(Icons.groups_outlined),
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text(
+                    'Grupsuz (genel ücret ${money(store.currentGeneralFee)})',
+                  ),
+                ),
+                for (final g in store.sortedGroups)
+                  DropdownMenuItem<String?>(
+                    value: g.id,
+                    child: Text(
+                      '${g.name} (${money(g.feeFor(store.currentMonth))})',
+                    ),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _groupId = v),
+            ),
+            if (store.groups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, left: 12),
+                child: Text(
+                  'Grup oluşturmak için: Kişiler › sağ üstteki grup simgesi',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Kişiye özel ücret'),
               subtitle: Text(
                 _customFee
-                    ? 'Genel ücret yerine aşağıdaki tutar alınır'
-                    : 'Genel ücret: ${money(store.currentGeneralFee)}',
+                    ? 'Grup/genel ücret yerine aşağıdaki tutar alınır'
+                    : 'Kapalıyken grup ücreti, grup yoksa genel ücret alınır',
               ),
               value: _customFee,
               onChanged: (v) => setState(() => _customFee = v),
@@ -140,6 +174,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         phone: _phone.text,
         note: _note.text,
         customFee: fee,
+        groupId: _groupId,
         startMonth: start,
       );
     } else {
@@ -149,6 +184,7 @@ class _PersonFormScreenState extends State<PersonFormScreen> {
         phone: _phone.text,
         note: _note.text,
         customFee: fee,
+        groupId: _groupId,
         startMonth: start,
       );
     }

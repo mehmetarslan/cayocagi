@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../format.dart';
 import '../main.dart';
 import '../widgets.dart';
+import 'categories_screen.dart';
+import 'groups_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -22,7 +24,7 @@ class SettingsScreen extends StatelessWidget {
             leading: const Icon(Icons.payments_outlined),
             title: const Text('Aylık ücret'),
             subtitle: Text(
-              '${money(store.currentGeneralFee)} (özel ücreti olmayan herkes için)',
+              '${money(store.currentGeneralFee)} (grubu veya özel ücreti olmayanlar için)',
             ),
             onTap: () => _editFee(context),
           ),
@@ -33,6 +35,32 @@ class SettingsScreen extends StatelessWidget {
               'Her ayın ${store.dueDay}. günü. Sonrasında ödemeyenler için uyarı gösterilir.',
             ),
             onTap: () => _editDueDay(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.groups_outlined),
+            title: const Text('Ödeme grupları'),
+            subtitle: Text(
+              store.groups.isEmpty
+                  ? 'Ör. Yazılımcılar 300 ₺, Analistler 340 ₺'
+                  : store.sortedGroups
+                        .map(
+                          (g) =>
+                              '${g.name} ${money(g.feeFor(store.currentMonth))}',
+                        )
+                        .join(', '),
+            ),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
+            ),
+          ),
+          const _Header('Kasa'),
+          ListTile(
+            leading: const Icon(Icons.category_outlined),
+            title: const Text('Harcama kalemleri'),
+            subtitle: Text(store.expenseCategories.join(', ')),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const CategoriesScreen()),
+            ),
           ),
           ListTile(
             leading: const Icon(Icons.savings_outlined),

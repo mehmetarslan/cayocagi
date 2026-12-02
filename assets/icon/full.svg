@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#FFE7CC"/>
+  <g transform="translate(512 500) scale(1.0) translate(-512 -500)">  <defs>
+    <linearGradient id="tea" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7A0A12"/>
+      <stop offset="0.35" stop-color="#C21A2A"/>
+      <stop offset="0.6" stop-color="#A3101E"/>
+      <stop offset="1" stop-color="#6E0710"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.3"/>
+    </linearGradient>
+    <clipPath id="teaClip"><rect x="0" y="335" width="1024" height="1024"/></clipPath>
+    <path id="glassShape" d="M 312 260 C 318 350, 352 420, 354 477 C 356 540, 312 610, 316 700 C 318 770, 326 815, 345 830 Q 352 836 362 836 L 662 836 Q 672 836 679 830 C 698 815, 706 770, 708 700 C 712 610, 668 540, 670 477 C 672 420, 706 350, 712 260 Z"/>
+  </defs>
+  <g fill="none" stroke="#7A3B12" stroke-width="22" stroke-linecap="round" opacity="0.8">
+    <path d="M 440 225 C 410 190, 470 160, 440 120"/>
+    <path d="M 512 215 C 482 175, 542 145, 512 95"/>
+    <path d="M 584 225 C 554 190, 614 160, 584 120"/>
+  </g>
+  <ellipse cx="512" cy="868" rx="345" ry="58" fill="#7A3B12" opacity="0.18"/>
+  <ellipse cx="512" cy="852" rx="335" ry="54" fill="#FFFFFF" fill-opacity="0.75" stroke="#D9CBB8" stroke-width="10"/>
+  <ellipse cx="512" cy="848" rx="250" ry="34" fill="none" stroke="#E6DACB" stroke-width="6"/>
+  <use href="#glassShape" fill="url(#tea)" clip-path="url(#teaClip)"/>
+  <ellipse cx="512" cy="335" rx="185" ry="14" fill="#D63A3A" opacity="0.8"/>
+  <use href="#glassShape" fill="url(#glass)" stroke="#FFFFFF" stroke-width="11"/>
+  <path d="M 342 300 C 352 380, 372 430, 372 480" fill="none" stroke="#FFFFFF" stroke-opacity="0.75" stroke-width="16" stroke-linecap="round"/>
+  <path d="M 344 600 C 336 660, 338 730, 352 790" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="14" stroke-linecap="round"/>
+  <ellipse cx="512" cy="260" rx="200" ry="18" fill="none" stroke="#FFFFFF" stroke-width="11"/></g>
+</svg>

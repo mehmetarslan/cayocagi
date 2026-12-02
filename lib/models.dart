@@ -35,6 +35,7 @@ class Person {
     this.phone = '',
     this.note = '',
     this.customFee,
+    this.groupId,
     required this.startMonth,
     this.endMonth,
   });
@@ -46,6 +47,9 @@ class Person {
 
   /// Kişiye özel aylık ücret. Boşsa genel ücret uygulanır.
   double? customFee;
+
+  /// Bağlı olduğu ödeme grubu (ör. "Yazılımcılar"). null = grupsuz.
+  String? groupId;
 
   /// Kişinin ödemeye dahil olduğu ilk ay.
   MonthKey startMonth;
@@ -65,6 +69,7 @@ class Person {
     'phone': phone,
     'note': note,
     'customFee': customFee,
+    'groupId': groupId,
     'startMonth': startMonth,
     'endMonth': endMonth,
   };
@@ -75,6 +80,7 @@ class Person {
     phone: (j['phone'] as String?) ?? '',
     note: (j['note'] as String?) ?? '',
     customFee: (j['customFee'] as num?)?.toDouble(),
+    groupId: j['groupId'] as String?,
     startMonth: j['startMonth'] as String,
     endMonth: j['endMonth'] as String?,
   );
@@ -87,6 +93,7 @@ class Payment {
     required this.month,
     this.amount = 0,
     this.exempt = false,
+    this.fee,
     required this.date,
   });
 
@@ -96,6 +103,10 @@ class Payment {
 
   /// O ay ödemeden muaf (izin, tatil vb.).
   bool exempt;
+
+  /// Kayıt anında o ay için beklenen ücret. Kişinin grubu/ücreti sonradan
+  /// değişse bile geçmiş ödemelerin durumu (ödendi/kısmi) bozulmaz.
+  double? fee;
   DateTime date;
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +114,7 @@ class Payment {
     'month': month,
     'amount': amount,
     'exempt': exempt,
+    'fee': fee,
     'date': date.toIso8601String(),
   };
 
@@ -111,6 +123,7 @@ class Payment {
     month: j['month'] as String,
     amount: (j['amount'] as num?)?.toDouble() ?? 0,
     exempt: (j['exempt'] as bool?) ?? false,
+    fee: (j['fee'] as num?)?.toDouble(),
     date: DateTime.parse(j['date'] as String),
   );
 }
@@ -120,18 +133,28 @@ class Expense {
   Expense({
     required this.id,
     required this.date,
-    required this.description,
+    this.category,
+    this.description = '',
     required this.amount,
   });
 
   final String id;
   DateTime date;
+
+  /// Harcama kalemi (Çay, Ihlamur, Şeker...). Eski kayıtlarda boş olabilir.
+  String? category;
+
+  /// İsteğe bağlı açıklama (ör. "5 kg").
   String description;
   double amount;
+
+  /// Listede gösterilecek başlık.
+  String get title => category ?? description;
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'date': date.toIso8601String(),
+    'category': category,
     'description': description,
     'amount': amount,
   };
@@ -139,7 +162,8 @@ class Expense {
   factory Expense.fromJson(Map<String, dynamic> j) => Expense(
     id: j['id'] as String,
     date: DateTime.parse(j['date'] as String),
-    description: j['description'] as String,
+    category: j['category'] as String?,
+    description: (j['description'] as String?) ?? '',
     amount: (j['amount'] as num).toDouble(),
   );
 }
@@ -157,6 +181,42 @@ class FeeChange {
   factory FeeChange.fromJson(Map<String, dynamic> j) => FeeChange(
     fromMonth: j['fromMonth'] as String,
     fee: (j['fee'] as num).toDouble(),
+  );
+}
+
+/// Ön tanımlı ödeme grubu: aynı ücreti ödeyen kişiler (ör. Analistler 340 ₺).
+class PayGroup {
+  PayGroup({required this.id, required this.name, required this.feeHistory});
+
+  final String id;
+  String name;
+
+  /// Grubun ücret geçmişi; değişiklik seçilen aydan itibaren geçerli olur.
+  final List<FeeChange> feeHistory;
+
+  double feeFor(MonthKey m) {
+    var fee = feeHistory.first.fee;
+    for (final f in feeHistory) {
+      if (f.fromMonth.compareTo(m) <= 0) fee = f.fee;
+    }
+    return fee;
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'feeHistory': feeHistory.map((e) => e.toJson()).toList(),
+  };
+
+  factory PayGroup.fromJson(Map<String, dynamic> j) => PayGroup(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    feeHistory:
+        ((j['feeHistory'] as List?) ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map(FeeChange.fromJson)
+            .toList()
+          ..sort((a, b) => a.fromMonth.compareTo(b.fromMonth)),
   );
 }
 

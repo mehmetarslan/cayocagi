@@ -116,7 +116,7 @@ class PersonDetailScreen extends StatelessWidget {
                   _info(
                     Icons.payments_outlined,
                     '${money(store.feeFor(person, store.currentMonth))} / ay'
-                    '${person.customFee != null ? ' (kişiye özel)' : ''}',
+                    ' (${store.feeSourceOf(person)})',
                   ),
                   _info(
                     Icons.event_outlined,

@@ -4,10 +4,14 @@ import '../format.dart';
 import '../main.dart';
 import '../widgets.dart';
 import 'person_detail_screen.dart';
+import 'groups_screen.dart';
 import 'person_form_screen.dart';
 
 class PeopleScreen extends StatefulWidget {
-  const PeopleScreen({super.key});
+  const PeopleScreen({super.key, this.bottomBar});
+
+  /// Ana ekrandaki alt menü (sekme ekranı olarak açıldığında).
+  final Widget? bottomBar;
 
   @override
   State<PeopleScreen> createState() => _PeopleScreenState();
@@ -31,9 +35,20 @@ class _PeopleScreenState extends State<PeopleScreen> {
     final activeCount = store.activePeople.length;
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
+      bottomNavigationBar: widget.bottomBar,
       appBar: AppBar(
         title: Text('Kişiler ($activeCount aktif)'),
-        actions: const [SettingsButton()],
+        actions: [
+          IconButton(
+            tooltip: 'Ödeme grupları',
+            icon: const Icon(Icons.groups_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
+            ),
+          ),
+          const SettingsButton(),
+        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'fab-people',
@@ -54,7 +69,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.only(bottom: 96),
+              padding: const EdgeInsets.only(bottom: 88),
               children: [
                 if (store.debtors.isNotEmpty)
                   NoticeBanner(
@@ -83,7 +98,7 @@ class _PeopleScreenState extends State<PeopleScreen> {
                       final fee = store.feeFor(p, store.currentMonth);
                       final info = <String>[
                         if (!p.active) 'Pasif',
-                        '${money(fee)}/ay${p.customFee != null ? ' (özel)' : ''}',
+                        '${money(fee)}/ay (${store.feeSourceOf(p)})',
                         if (p.phone.isNotEmpty) p.phone,
                       ].join(' • ');
                       return ListTile(

@@ -7,7 +7,10 @@ import '../widgets.dart';
 
 /// Son 12 ayın toplanan / beklenen tutarları ve borçlular listesi.
 class ReportsScreen extends StatelessWidget {
-  const ReportsScreen({super.key});
+  const ReportsScreen({super.key, this.bottomBar});
+
+  /// Ana ekrandaki alt menü (sekme ekranı olarak açıldığında).
+  final Widget? bottomBar;
 
   @override
   Widget build(BuildContext context) {
@@ -28,15 +31,20 @@ class ReportsScreen extends StatelessWidget {
       (mx, s) => [mx, s.expected, s.collected].reduce((a, b) => a > b ? a : b),
     );
     final yearCollected = summaries.fold(0.0, (s, e) => s + e.collected);
+    final categories = store.expensesByCategory([
+      for (var i = 11; i >= 0; i--) addMonths(store.currentMonth, -i),
+    ]);
     final yearExpenses = months.fold(0.0, (s, m) => s + store.expensesIn(m));
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
+      bottomNavigationBar: bottomBar,
       appBar: AppBar(
         title: const Text('Rapor'),
         actions: const [SettingsButton()],
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
+        padding: const EdgeInsets.only(bottom: 8),
         children: [
           Card(
             margin: const EdgeInsets.all(12),
@@ -124,6 +132,50 @@ class ReportsScreen extends StatelessWidget {
                 ],
               ),
             ),
+          if (categories.isNotEmpty) ...[
+            const Divider(height: 32),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Harcamalar kalemlere göre (son 12 ay)',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ),
+            for (final (cat, total) in categories)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 96,
+                      child: Text(cat, overflow: TextOverflow.ellipsis),
+                    ),
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, c) => Align(
+                          alignment: Alignment.centerLeft,
+                          child: Container(
+                            height: 18,
+                            width: c.maxWidth * (total / categories.first.$2),
+                            decoration: BoxDecoration(
+                              color: cs.tertiary,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 96,
+                      child: Text(money(total), textAlign: TextAlign.right),
+                    ),
+                  ],
+                ),
+              ),
+          ],
           const Divider(height: 32),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),

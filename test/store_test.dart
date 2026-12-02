@@ -85,7 +85,7 @@ void main() {
     final b = await store.addPerson(name: 'Veli');
     await store.markPaidFull(a, store.currentMonth);
     await store.markPaidFull(b, store.currentMonth);
-    await store.addExpense('Çay', 150, today);
+    await store.addExpense(category: 'Çay', amount: 150, date: today);
     await store.setOpeningBalance(50);
     expect(store.cashBalance, 50 + 600 - 150);
 
@@ -112,6 +112,86 @@ void main() {
 
     expect(() => reloaded.importBackup('bozuk'), throwsFormatException);
     expect(reloaded.people.single.name, 'Ali');
+  });
+
+  test('ödeme grubu: grup ücreti, kişiye özel öncelikli', () async {
+    final yaz = await store.addGroup('Yazılımcılar', 300);
+    final an = await store.addGroup('Analistler', 340);
+    final a = await store.addPerson(name: 'Ali', startMonth: '2026-12');
+    final b = await store.addPerson(name: 'Berk', startMonth: '2026-12');
+    final c = await store.addPerson(
+      name: 'Cem',
+      startMonth: '2026-12',
+      customFee: 100,
+    );
+    final d = await store.addPerson(name: 'Deniz', startMonth: '2026-12');
+    await store.setGroupMembers(yaz, {a.id});
+    await store.setGroupMembers(an, {b.id, c.id});
+    await store.setGeneralFee(250, fromMonth: '2026-01');
+
+    expect(store.feeFor(a, '2026-12'), 300);
+    expect(store.feeFor(b, '2026-12'), 340);
+    expect(store.feeFor(c, '2026-12'), 100); // kişiye özel öncelikli
+    expect(store.feeFor(d, '2026-12'), 250); // grupsuz: genel ücret
+    expect(store.summaryOf('2026-12').expected, 990);
+    expect(store.membersOfGroup(an).map((p) => p.name), ['Berk', 'Cem']);
+
+    // Grup ücreti değişimi önceki ayları etkilemez.
+    await store.setGroupFee(an, 400, fromMonth: '2027-01');
+    expect(store.feeFor(b, '2026-12'), 340);
+    expect(store.feeFor(b, '2027-01'), 400);
+
+    // Grup silinince üyeler genel ücrete döner.
+    await store.deleteGroup(an);
+    expect(b.groupId, isNull);
+    expect(store.feeFor(b, '2026-12'), 250);
+  });
+
+  test('ödenmiş ay, sonradan grup değişse de ödendi kalır', () async {
+    final a = await store.addPerson(name: 'Ali', startMonth: '2026-11');
+    await store.markPaidFull(a, '2026-11'); // 300 ödendi
+    final an = await store.addGroup('Analistler', 340);
+    await store.setGroupMembers(an, {a.id});
+    expect(store.statusOf(a, '2026-11'), PayStatus.paid);
+    expect(store.remainingFor(a, '2026-11'), 0);
+    // Ödenmemiş ay yeni grup ücretinden borçlanır.
+    expect(store.remainingFor(a, '2026-12'), 340);
+  });
+
+  test('eski sürüm verisi: ödeme ücreti yüklemede doldurulur', () async {
+    SharedPreferences.setMockInitialValues({
+      'cayocagi_data_v1':
+          '{"version":1,"dueDay":10,"feeHistory":[{"fromMonth":"2000-01","fee":300}],'
+          '"people":[{"id":"1","name":"Ali","startMonth":"2026-11"}],'
+          '"payments":[{"personId":"1","month":"2026-11","amount":300,"date":"2026-11-05T00:00:00.000"}],'
+          '"expenses":[{"id":"e","date":"2026-11-03T00:00:00.000","description":"Çay 5 kg","amount":900}]}',
+    });
+    final s2 = AppStore(clock: () => today);
+    await s2.load();
+    expect(s2.payments.single.fee, 300);
+    expect(s2.expenses.single.title, 'Çay 5 kg');
+    expect(s2.expenseCategories, contains('Ihlamur'));
+    final an = await s2.addGroup('Analistler', 340);
+    await s2.setGroupMembers(an, {'1'});
+    expect(s2.statusOf(s2.people.single, '2026-11'), PayStatus.paid);
+  });
+
+  test('harcama kalemleri: ekle, yeniden adlandır, kalem toplamı', () async {
+    await store.addCategory('Ihlamur'); // zaten var, tekrar eklenmez
+    await store.addCategory('Papatya çayı');
+    expect(store.expenseCategories.where((c) => c == 'Ihlamur').length, 1);
+    expect(store.expenseCategories.last, 'Papatya çayı');
+
+    await store.addExpense(category: 'Ihlamur', amount: 120, date: today);
+    await store.addExpense(category: 'Ihlamur', amount: 80, date: today);
+    await store.addExpense(category: 'Çay', amount: 900, date: today);
+    await store.renameCategory('Ihlamur', 'Ihlamur (kutu)');
+    expect(store.expensesByCategory(['2026-12']), [
+      ('Çay', 900.0),
+      ('Ihlamur (kutu)', 200.0),
+    ]);
+    await store.removeCategory('Papatya çayı');
+    expect(store.hasCategory('papatya çayı'), isFalse);
   });
 
   test('para biçimlendirme ve okuma', () {

@@ -1,5 +1,7 @@
 # ☕ Çay Ocağı
 
+<img src="assets/icon/icon.png" width="96" align="right" alt="Çay Ocağı ikonu">
+
 İş yerindeki çay ocağı için aylık ödeme takip uygulaması (Android / iOS, Flutter).
 Kimin ödediğini, kimin ödemediğini, kasada ne kadar para olduğunu tek ekranda gösterir.
 
@@ -7,10 +9,17 @@ Kimin ödediğini, kimin ödemediğini, kasada ne kadar para olduğunu tek ekran
 |---|---|---|---|---|
 | ![](docs/screenshots/1-cizelge.png) | ![](docs/screenshots/2-kisiler.png) | ![](docs/screenshots/5-kisi-detay.png) | ![](docs/screenshots/3-kasa.png) | ![](docs/screenshots/4-rapor.png) |
 
+| Ödeme grupları | Grup düzenleme | Harcama ekleme |
+|---|---|---|
+| ![](docs/screenshots/6-gruplar.png) | ![](docs/screenshots/7-grup-duzenle.png) | ![](docs/screenshots/8-harcama-ekle.png) |
+
 ## Özellikler
 
 **Kişiler**
 - Kişi ekleme, düzenleme, silme (ad, telefon, not, başlangıç ayı)
+- **Ödeme grupları**: ör. Yazılımcılar 300 ₺, Analistler 340 ₺. Kişiler gruba formdan
+  veya grup ekranından toplu seçilerek eklenir. Ücret sırası: kişiye özel › grup › genel ücret.
+  Grup ücreti değişince seçilen aydan itibaren geçerli olur; önceden ödenmiş aylar bozulmaz.
 - Kişiye özel aylık ücret (ör. yarım gün çalışan için daha düşük tutar)
 - **Pasife alma**: işten ayrılan kişinin geçmişi silinmez, sonraki aylarda borç yazılmaz.
   Tekrar aktif edilirse pasif kaldığı aylar otomatik "muaf" sayılır.
@@ -26,11 +35,16 @@ Kimin ödediğini, kimin ödemediğini, kasada ne kadar para olduğunu tek ekran
 - Kişi detayından kişiye özel borç dökümü mesajı
 
 **Kasa**
-- Harcama ekleme (çay, şeker, bardak… hızlı seçim), düzenleme, kaydırarak silme
+- Harcama ekleme: kalem seçimi (Çay, Şeker, Ihlamur, Yeşil çay…), tutar, isteğe bağlı açıklama;
+  düzenleme, kaydırarak silme
+- **Harcama kalemleri**: yeni kalem ekleme (harcama eklerken "Yeni kalem" ile de olur),
+  yeniden adlandırma, silme, sürükleyerek sıralama
+- Bu ayın harcamalarının kalemlere göre dağılımı
 - Kasadaki para = devir + toplanan − harcanan
 
 **Rapor**
 - Son 12 ayın toplanan/beklenen grafiği, 12 aylık toplam tahsilat ve harcama
+- Son 12 ayın harcamalarının kalemlere göre dağılımı
 - Gecikmiş borcu olanların listesi (hangi aylar)
 
 **Ayarlar**
@@ -68,6 +82,7 @@ lib/
   format.dart          para / ay biçimlendirme (Türkçe)
   widgets.dart         ortak bileşenler
   screens/             ekranlar
+assets/icon/           uygulama ikonu (değiştirince: dart run flutter_launcher_icons)
 test/                  iş kuralı ve arayüz testleri
 ```
 
@@ -85,6 +100,8 @@ Yeni sürüm yayınlamak için iki yol var:
 ```
 
 Bu komut `pubspec.yaml` sürümünü günceller, commit atar, `v1.1.0` etiketini oluşturup push'lar.
+
+> Not: Etiket push'u yetkisi olmayan ortamlarda (ör. bulut oturumları) 2. yolu kullanın.
 
 **2) GitHub arayüzünden**
 
