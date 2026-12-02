@@ -71,10 +71,16 @@ jobs:
               echo "keyAlias=$KEY_ALIAS"
               echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
             } > android/key.properties
+            # Şifre/alias yanlışsa burada anlaşılır bir hata ver.
+            if ! keytool -list -keystore android/app/upload-keystore.jks \
+                 -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null; then
+              echo "::error::Keystore açılamadı: ANDROID_KEYSTORE_PASSWORD veya ANDROID_KEY_ALIAS hatalı."
+              exit 1
+            fi
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret'ı yok; APK debug anahtarıyla imzalanacak. Telefona kurulur ama sonraki sürümler üzerine güncelleme yapamayabilir. README'deki 'İmza anahtarı' bölümüne bakın."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret'ı tanımlı değil. Debug imzalı sürüm sonraki güncellemeleri bozacağı için release durduruldu. README'deki 'İmza anahtarı' bölümüne bakın."
+            exit 1
           fi
 
       - name: APK ve AAB derle

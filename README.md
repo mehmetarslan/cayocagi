@@ -108,8 +108,8 @@ sürüm eskisinin üzerine kurulabilir.
 ### İmza anahtarı (önemli, bir kez yapılır)
 
 Android, bir uygulamanın güncellemesini ancak **aynı anahtarla** imzalanmışsa kabul eder.
-Anahtar tanımlanmazsa release yine çalışır ama APK geçici bir debug anahtarıyla imzalanır ve
-sonraki sürüm eskisinin üzerine kurulamayabilir. İlk gerçek sürümden önce:
+Bu yüzden secret'lar tanımlı değilse Release iş akışı bilerek hata verir ve sürüm yayınlamaz.
+İlk sürümden önce:
 
 ```bash
 keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
