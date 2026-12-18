@@ -90,6 +90,7 @@ class CashScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (store.tracksHolders) const _HoldersCard(),
           if (thisMonth.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
@@ -154,6 +155,8 @@ class CashScreen extends StatelessWidget {
                       if (e.category != null && e.description.isNotEmpty)
                         e.description,
                       dateLabel(e.date),
+                      if (store.tracksHolders && e.paidBy != null)
+                        store.nameOf(e.paidBy!),
                     ].join(' • '),
                   ),
                   trailing: Text(
@@ -234,6 +237,7 @@ Future<void> showExpenseSheet(BuildContext context, {Expense? expense}) {
   // Eski kayıtta kalem yoksa açıklamayı kalem olarak öner.
   String? category = expense?.category ?? expense?.description;
   var categoryError = false;
+  var paidBy = expense?.paidBy ?? store.actor;
   final formKey = GlobalKey<FormState>();
 
   return showModalBottomSheet<void>(
@@ -325,6 +329,14 @@ Future<void> showExpenseSheet(BuildContext context, {Expense? expense}) {
                       border: OutlineInputBorder(),
                     ),
                   ),
+                  if (store.tracksHolders) ...[
+                    const SizedBox(height: 12),
+                    AdminPicker(
+                      label: 'Parayı kasadan veren',
+                      value: paidBy,
+                      onChanged: (v) => setState(() => paidBy = v),
+                    ),
+                  ],
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.event),
@@ -354,6 +366,7 @@ Future<void> showExpenseSheet(BuildContext context, {Expense? expense}) {
                           note: note.text,
                           amount: v,
                           date: date,
+                          paidBy: paidBy,
                         );
                       } else {
                         store.updateExpense(
@@ -362,6 +375,7 @@ Future<void> showExpenseSheet(BuildContext context, {Expense? expense}) {
                           note: note.text,
                           amount: v,
                           date: date,
+                          paidBy: paidBy,
                         );
                       }
                       Navigator.pop(ctx);
@@ -374,6 +388,244 @@ Future<void> showExpenseSheet(BuildContext context, {Expense? expense}) {
           ),
         );
       },
+    ),
+  );
+}
+
+/// Bulut modunda kasadaki paranın hangi yöneticide olduğu ve teslimler.
+class _HoldersCard extends StatelessWidget {
+  const _HoldersCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final holdings = store.holdings();
+    final handovers = store.sortedHandovers;
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.account_balance_wallet_outlined),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Para kimde?',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text('Teslim et'),
+                  onPressed: () => showHandoverSheet(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            for (final (who, amount) in holdings)
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: PersonAvatar(store.nameOf(who)),
+                title: Text(
+                  who == store.actor
+                      ? '${store.nameOf(who)} (ben)'
+                      : store.nameOf(who),
+                ),
+                subtitle: who == store.ownerEmail
+                    ? const Text('Kurucu • kasa devri ve eski kayıtlar dahil')
+                    : null,
+                trailing: Text(
+                  money(amount),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: amount < 0 ? cs.error : null,
+                  ),
+                ),
+              ),
+            if (handovers.isNotEmpty)
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                title: Text('Para teslimleri (${handovers.length})'),
+                children: [
+                  for (final h in handovers)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.swap_horiz),
+                      title: Text(
+                        '${store.nameOf(h.from)} → ${store.nameOf(h.to)}',
+                      ),
+                      subtitle: Text(
+                        [
+                          dateLabel(h.date),
+                          if (h.note.isNotEmpty) h.note,
+                          if (h.recordedBy != null)
+                            'giren: ${store.nameOf(h.recordedBy!)}',
+                        ].join(' • '),
+                      ),
+                      trailing: Text(
+                        money(h.amount),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      onLongPress: () async {
+                        final ok = await confirm(
+                          context,
+                          title: 'Teslimi sil',
+                          message:
+                              '${store.nameOf(h.from)} → ${store.nameOf(h.to)} '
+                              '${money(h.amount)} teslim kaydı silinsin mi?',
+                          okText: 'Sil',
+                          destructive: true,
+                        );
+                        if (ok) store.deleteHandover(h);
+                      },
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Silmek için kayda uzun basın.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bir yöneticiden diğerine elden para teslimini kaydeder.
+Future<void> showHandoverSheet(BuildContext context) {
+  final store = StoreScope.read(context);
+  String? from = store.actor;
+  String? to;
+  final amount = TextEditingController();
+  final note = TextEditingController();
+  var date = store.now;
+  final formKey = GlobalKey<FormState>();
+
+  void fillAmount() {
+    final h = from == null ? 0.0 : store.holdingOf(from!);
+    amount.text = h > 0 ? moneyInput(h) : '';
+  }
+
+  fillAmount();
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          MediaQuery.of(ctx).viewInsets.bottom + 16,
+        ),
+        child: Form(
+          key: formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Para teslimi', style: Theme.of(ctx).textTheme.titleLarge),
+                const Text('Kasadaki parayı elden başka bir yöneticiye verin.'),
+                const SizedBox(height: 16),
+                AdminPicker(
+                  label: 'Veren',
+                  value: from,
+                  onChanged: (v) => setState(() {
+                    from = v;
+                    if (to == v) to = null;
+                    fillAmount();
+                  }),
+                ),
+                if (from != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, left: 12),
+                    child: Text(
+                      'Elindeki: ${money(store.holdingOf(from!))}',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                AdminPicker(
+                  label: 'Alan',
+                  value: to,
+                  exclude: from,
+                  onChanged: (v) => setState(() => to = v),
+                ),
+                const SizedBox(height: 12),
+                MoneyField(controller: amount, label: 'Tutar'),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: note,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Not (isteğe bağlı)',
+                    hintText: 'ör. Aralık tahsilatı',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event),
+                  title: Text(dateLabel(date)),
+                  trailing: const Text('Değiştir'),
+                  onTap: () async {
+                    final d = await showDatePicker(
+                      context: ctx,
+                      initialDate: date,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(2100),
+                    );
+                    if (d != null) setState(() => date = d);
+                  },
+                ),
+                FilledButton.icon(
+                  icon: const Icon(Icons.swap_horiz),
+                  label: const Text('Teslimi kaydet'),
+                  onPressed: () async {
+                    if (!formKey.currentState!.validate()) return;
+                    final v = parseMoney(amount.text)!;
+                    if (v <= 0) {
+                      showSnack(ctx, 'Tutar sıfırdan büyük olmalı');
+                      return;
+                    }
+                    final ok = await confirm(
+                      ctx,
+                      title: 'Teslimi onayla',
+                      message:
+                          '${store.nameOf(from!)}, ${store.nameOf(to!)} '
+                          'kişisine ${money(v)} teslim etti. Kaydedilsin mi?',
+                      okText: 'Kaydet',
+                    );
+                    if (!ok) return;
+                    await store.addHandover(
+                      from: from!,
+                      to: to!,
+                      amount: v,
+                      note: note.text,
+                      date: date,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     ),
   );
 }

@@ -120,7 +120,8 @@ class CloudSession extends ChangeNotifier {
     try {
       final sync = FirestoreSync(db, ocakId)
         ..onAccessLost = (_) => _lostAccess();
-      final s = AppStore(clock: clock, sync: sync);
+      final s = AppStore(clock: clock, sync: sync)
+        ..actor = normalizeEmail(u.email);
       try {
         await s.load().timeout(const Duration(seconds: 20));
       } catch (_) {
@@ -135,9 +136,14 @@ class CloudSession extends ChangeNotifier {
           return;
         }
         ocak = info;
+        s.setAdmins(owner: info.ownerEmail, admins: info.adminEmails);
         notifyListeners();
       }, onError: (_) => _lostAccess());
-      ocak = await ocaks.watch(ocakId).first;
+      final info = ocak = await ocaks.watch(ocakId).first;
+      if (info != null) {
+        s.setAdmins(owner: info.ownerEmail, admins: info.adminEmails);
+      }
+      unawaited(s.registerName(normalizeEmail(u.email), u.name));
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('${_lastOcakKey}_${u.uid}', ocakId);
     } finally {

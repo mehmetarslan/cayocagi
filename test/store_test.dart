@@ -205,4 +205,60 @@ void main() {
     expect(parseMoney('abc'), isNull);
     expect(monthLabel('2026-12'), 'Aralık 2026');
   });
+
+  test('tahsil eden yönetici ve para teslimi: kimde ne kadar', () async {
+    store
+      ..actor = 'a@x.com'
+      ..setAdmins(owner: 'a@x.com', admins: ['a@x.com', 'b@x.com']);
+    await store.setOpeningBalance(100);
+    final ali = await store.addPerson(name: 'Ali', startMonth: '2026-12');
+    final veli = await store.addPerson(name: 'Veli', startMonth: '2026-12');
+
+    await store.markPaidFull(ali, '2026-12'); // a aldı
+    await store.setPayment(veli, '2026-12', 100); // a aldı
+    await store.setPayment(veli, '2026-12', 300, collector: 'b@x.com');
+    expect(store.paymentFor(veli.id, '2026-12')!.collectedBy, {
+      'a@x.com': 100,
+      'b@x.com': 200,
+    });
+
+    // b harcadı, sonra parasının bir kısmını a'ya teslim etti.
+    await store.addExpense(
+      category: 'Çay',
+      amount: 50,
+      date: today,
+      paidBy: 'b@x.com',
+    );
+    await store.addHandover(
+      from: 'b@x.com',
+      to: 'a@x.com',
+      amount: 100,
+      date: today,
+    );
+    expect(store.holdingOf('a@x.com'), 100 + 300 + 100 + 100);
+    expect(store.holdingOf('b@x.com'), 200 - 50 - 100);
+    expect(store.holdings().fold(0.0, (s, e) => s + e.$2), store.cashBalance);
+
+    // Tutar azaltılınca önce düzelteni payından düşer.
+    store.actor = 'b@x.com';
+    await store.setPayment(veli, '2026-12', 250);
+    expect(store.paymentFor(veli.id, '2026-12')!.collectedBy, {
+      'a@x.com': 100,
+      'b@x.com': 150,
+    });
+
+    // Yedekten dönüşte de bilgiler korunur.
+    final copy = AppStore(clock: () => today);
+    await copy.importBackup(store.exportBackup());
+    expect(copy.handovers.single.amount, 100);
+    expect(copy.expenses.single.paidBy, 'b@x.com');
+    expect(copy.paymentFor(veli.id, '2026-12')!.collectedBy.length, 2);
+  });
+
+  test('yerel modda tahsil eden tutulmaz', () async {
+    final ali = await store.addPerson(name: 'Ali', startMonth: '2026-12');
+    await store.markPaidFull(ali, '2026-12');
+    expect(store.tracksHolders, isFalse);
+    expect(store.paymentFor(ali.id, '2026-12')!.collectedBy, isEmpty);
+  });
 }

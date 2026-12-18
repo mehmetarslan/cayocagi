@@ -71,6 +71,44 @@ class AppStore extends ChangeNotifier {
   final List<Expense> expenses = [];
   final List<FeeChange> feeHistory = [];
   final List<PayGroup> groups = [];
+  final List<Handover> handovers = [];
+
+  // --- Bulut modunda yöneticiler (yerel modda boş) -------------------------
+
+  /// İşlemi yapan yönetici (giriş yapan hesabın e-postası).
+  String? actor;
+
+  /// Ocağın kurucusu: kime ait olduğu belli olmayan para (eski kayıtlar,
+  /// kasa devri) onda sayılır.
+  String? ownerEmail;
+  List<String> adminEmails = const [];
+
+  /// Yöneticilerin görünen adları: e-posta -> ad.
+  final Map<String, String> adminNames = {};
+
+  /// Paranın hangi yöneticide olduğu takip ediliyor mu (bulut modu).
+  bool get tracksHolders => actor != null;
+
+  void setAdmins({required String owner, required List<String> admins}) {
+    ownerEmail = owner;
+    adminEmails = List.unmodifiable(admins);
+    notifyListeners();
+  }
+
+  /// Yöneticinin adını ocak ayarlarına yazar (diğer yöneticiler görsün).
+  Future<void> registerName(String email, String? name) async {
+    final n = name?.trim() ?? '';
+    if (n.isEmpty || adminNames[email] == n) return;
+    adminNames[email] = n;
+    await _save();
+  }
+
+  /// Yöneticinin listede görünecek adı.
+  String nameOf(String email) {
+    final n = adminNames[email];
+    if (n != null && n.isNotEmpty) return n;
+    return email.split('@').first;
+  }
 
   /// Harcama kalemleri (kullanıcı ekleyip silebilir).
   final List<String> expenseCategories = [...defaultCategories];
@@ -115,7 +153,13 @@ class AppStore extends ChangeNotifier {
 
   // --- Bulut senkronu için koleksiyon bazlı erişim ---------------------------
 
-  static const collections = ['people', 'payments', 'expenses', 'groups'];
+  static const collections = [
+    'people',
+    'payments',
+    'expenses',
+    'groups',
+    'handovers',
+  ];
 
   /// Koleksiyondaki kayıtlar: belge kimliği -> JSON.
   Map<String, Map<String, dynamic>> collectionDocs(String name) =>
@@ -126,6 +170,7 @@ class AppStore extends ChangeNotifier {
         },
         'expenses' => {for (final e in expenses) e.id: e.toJson()},
         'groups' => {for (final g in groups) g.id: g.toJson()},
+        'handovers' => {for (final h in handovers) h.id: h.toJson()},
         _ => throw ArgumentError(name),
       };
 
@@ -150,6 +195,10 @@ class AppStore extends ChangeNotifier {
           ..addAll(
             docs.map(PayGroup.fromJson).where((g) => g.feeHistory.isNotEmpty),
           );
+      case 'handovers':
+        handovers
+          ..clear()
+          ..addAll(docs.map(Handover.fromJson));
     }
     notifyListeners();
   }
@@ -160,6 +209,7 @@ class AppStore extends ChangeNotifier {
     'openingBalance': openingBalance,
     'feeHistory': feeHistory.map((e) => e.toJson()).toList(),
     'expenseCategories': expenseCategories,
+    if (adminNames.isNotEmpty) 'adminNames': adminNames,
   };
 
   void setSettingsFromRemote(Map<String, dynamic> j) {
@@ -181,6 +231,10 @@ class AppStore extends ChangeNotifier {
     expenseCategories
       ..clear()
       ..addAll(cats ?? defaultCategories);
+    final names = (j['adminNames'] as Map?)?.cast<String, String>();
+    adminNames
+      ..clear()
+      ..addAll(names ?? const {});
     notifyListeners();
   }
 
@@ -215,6 +269,7 @@ class AppStore extends ChangeNotifier {
     'people': people.map((e) => e.toJson()).toList(),
     'payments': payments.map((e) => e.toJson()).toList(),
     'expenses': expenses.map((e) => e.toJson()).toList(),
+    'handovers': handovers.map((e) => e.toJson()).toList(),
   };
 
   void _fromJson(Map<String, dynamic> j) {
@@ -243,6 +298,9 @@ class AppStore extends ChangeNotifier {
     expenses
       ..clear()
       ..addAll(list('expenses').map(Expense.fromJson));
+    handovers
+      ..clear()
+      ..addAll(list('handovers').map(Handover.fromJson));
   }
 
   /// Yedek metnini (JSON) döner.
@@ -268,6 +326,7 @@ class AppStore extends ChangeNotifier {
     payments.clear();
     expenses.clear();
     groups.clear();
+    handovers.clear();
     expenseCategories
       ..clear()
       ..addAll(defaultCategories);
@@ -532,30 +591,56 @@ class AppStore extends ChangeNotifier {
     return r > 0 ? r : 0;
   }
 
-  Future<void> setPayment(Person p, MonthKey m, double amount) async {
-    final pay = paymentFor(p.id, m);
+  /// Ödenen tutarı [amount] yapar. Artan kısım [collector]'ın (varsayılan:
+  /// işlemi yapan yönetici) eline geçmiş sayılır; azalırsa önce onun payından
+  /// düşülür.
+  Future<void> setPayment(
+    Person p,
+    MonthKey m,
+    double amount, {
+    String? collector,
+  }) async {
+    var pay = paymentFor(p.id, m);
+    final old = pay == null || pay.exempt ? 0.0 : pay.amount;
     if (pay == null) {
-      payments.add(
-        Payment(
-          personId: p.id,
-          month: m,
-          amount: amount,
-          fee: feeFor(p, m),
-          date: now,
-        ),
-      );
+      pay = Payment(personId: p.id, month: m, fee: feeFor(p, m), date: now);
+      payments.add(pay);
     } else {
       pay
-        ..amount = amount
         ..fee = pay.exempt ? feeFor(p, m) : (pay.fee ?? feeFor(p, m))
         ..exempt = false
         ..date = now;
     }
+    pay.amount = amount;
+    _adjustCollectors(pay, amount - old, collector ?? actor);
     await _save();
   }
 
-  Future<void> markPaidFull(Person p, MonthKey m) =>
-      setPayment(p, m, dueFor(p, m));
+  void _adjustCollectors(Payment pay, double delta, String? who) {
+    final parts = pay.collectedBy;
+    if (delta > 0.001) {
+      if (who != null) parts[who] = (parts[who] ?? 0) + delta;
+    } else if (delta < -0.001) {
+      var left = -delta;
+      // Kayıtsız kısım önce, sonra işlemi yapanın payı, sonra diğerleri.
+      final free = pay.amount - delta - parts.values.fold(0.0, (s, v) => s + v);
+      if (free > 0) left -= free;
+      final order = [
+        if (who != null && parts.containsKey(who)) who,
+        ...parts.keys.where((k) => k != who),
+      ];
+      for (final k in order) {
+        if (left <= 0.001) break;
+        final take = left < parts[k]! ? left : parts[k]!;
+        parts[k] = parts[k]! - take;
+        left -= take;
+      }
+    }
+    parts.removeWhere((_, v) => v <= 0.001);
+  }
+
+  Future<void> markPaidFull(Person p, MonthKey m, {String? collector}) =>
+      setPayment(p, m, dueFor(p, m), collector: collector);
 
   Future<void> setExempt(Person p, MonthKey m) async {
     final pay = paymentFor(p.id, m);
@@ -566,6 +651,7 @@ class AppStore extends ChangeNotifier {
         ..amount = 0
         ..exempt = true
         ..date = now;
+      pay.collectedBy.clear();
     }
     await _save();
   }
@@ -660,6 +746,77 @@ class AppStore extends ChangeNotifier {
   double get totalExpenses => expenses.fold(0.0, (s, e) => s + e.amount);
   double get cashBalance => openingBalance + totalCollected - totalExpenses;
 
+  /// Kasadaki paranın yöneticilere göre dağılımı (bulut modu). Sahibi belli
+  /// olmayan para (kasa devri, eski kayıtlar) ocak kurucusunda sayılır.
+  /// Toplamı her zaman [cashBalance]'a eşittir. Büyükten küçüğe sıralı.
+  List<(String, double)> holdings() {
+    final fallback = ownerEmail ?? actor ?? '';
+    final h = <String, double>{for (final a in adminEmails) a: 0};
+    void add(String? who, double v) {
+      final k = who ?? fallback;
+      h[k] = (h[k] ?? 0) + v;
+    }
+
+    add(null, openingBalance);
+    for (final p in payments) {
+      p.collectedBy.forEach(add);
+      add(null, p.unassigned);
+    }
+    for (final e in expenses) {
+      add(e.paidBy, -e.amount);
+    }
+    for (final t in handovers) {
+      add(t.from, -t.amount);
+      add(t.to, t.amount);
+    }
+    h.removeWhere((k, v) => v.abs() < 0.005 && !adminEmails.contains(k));
+    return h.entries.map((e) => (e.key, e.value)).toList()
+      ..sort((a, b) => b.$2.compareTo(a.$2));
+  }
+
+  double holdingOf(String email) {
+    for (final (k, v) in holdings()) {
+      if (k == email) return v;
+    }
+    return 0;
+  }
+
+  /// Para teslimi seçimlerinde gösterilecek kişiler: yöneticiler ve elinde
+  /// hâlâ para görünen eski yöneticiler.
+  List<String> get holderChoices => {
+    ...adminEmails,
+    ...holdings().map((e) => e.$1),
+  }.where((e) => e.isNotEmpty).toList();
+
+  List<Handover> get sortedHandovers =>
+      [...handovers]..sort((a, b) => b.date.compareTo(a.date));
+
+  Future<void> addHandover({
+    required String from,
+    required String to,
+    required double amount,
+    String note = '',
+    required DateTime date,
+  }) async {
+    handovers.add(
+      Handover(
+        id: _newId(),
+        date: date,
+        from: from,
+        to: to,
+        amount: amount,
+        note: note.trim(),
+        recordedBy: actor,
+      ),
+    );
+    await _save();
+  }
+
+  Future<void> deleteHandover(Handover h) async {
+    handovers.removeWhere((x) => x.id == h.id);
+    await _save();
+  }
+
   List<Expense> get sortedExpenses =>
       [...expenses]..sort((a, b) => b.date.compareTo(a.date));
 
@@ -672,6 +829,7 @@ class AppStore extends ChangeNotifier {
     String note = '',
     required double amount,
     required DateTime date,
+    String? paidBy,
   }) async {
     expenses.add(
       Expense(
@@ -680,6 +838,7 @@ class AppStore extends ChangeNotifier {
         category: category.trim(),
         description: note.trim(),
         amount: amount,
+        paidBy: paidBy ?? actor,
       ),
     );
     await _save();
@@ -691,12 +850,14 @@ class AppStore extends ChangeNotifier {
     String note = '',
     required double amount,
     required DateTime date,
+    String? paidBy,
   }) async {
     e
       ..category = category.trim()
       ..description = note.trim()
       ..amount = amount
-      ..date = date;
+      ..date = date
+      ..paidBy = paidBy ?? e.paidBy;
     await _save();
   }
 

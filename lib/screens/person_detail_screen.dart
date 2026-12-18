@@ -141,6 +141,7 @@ class PersonDetailScreen extends StatelessWidget {
               builder: (context) {
                 final st = store.statusOf(person, m);
                 final pay = store.paymentFor(person.id, m);
+                final who = collectorsText(store, pay);
                 final overdue =
                     store.isOverdue(m) && store.remainingFor(person, m) > 0;
                 return ListTile(
@@ -163,9 +164,11 @@ class PersonDetailScreen extends StatelessWidget {
                   title: Text(monthLabel(m)),
                   subtitle: Text(switch (st) {
                     PayStatus.paid =>
-                      '${money(pay!.amount)} • ${dateLabel(pay.date)}',
+                      '${money(pay!.amount)} • ${dateLabel(pay.date)}'
+                          '${who == null ? '' : ' • $who'}',
                     PayStatus.partial =>
-                      '${money(pay!.amount)} / ${money(store.feeFor(person, m))} • kalan ${money(store.remainingFor(person, m))}',
+                      '${money(pay!.amount)} / ${money(store.feeFor(person, m))} • kalan ${money(store.remainingFor(person, m))}'
+                          '${who == null ? '' : ' • $who'}',
                     PayStatus.unpaid =>
                       '${money(store.feeFor(person, m))} ödenmedi'
                           '${overdue ? ' (gecikmiş)' : ''}',

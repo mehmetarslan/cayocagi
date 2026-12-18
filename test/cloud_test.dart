@@ -108,6 +108,22 @@ void main() {
     await pumpEventQueue();
     expect(a.store!.currentGeneralFee, 350);
 
+    // Kim tahsil etti ve para teslimi diğer yöneticide de görünür.
+    expect(b.store!.paymentFor(ali.id, '2026-12')!.collectedBy, {
+      'ayse@example.com': 300,
+    });
+    expect(b.store!.nameOf('ayse@example.com'), 'Ayşe');
+    await b.store!.addHandover(
+      from: 'ayse@example.com',
+      to: 'burak@example.com',
+      amount: 200,
+      date: clock(),
+    );
+    await pumpEventQueue();
+    expect(a.store!.handovers.single.recordedBy, 'burak@example.com');
+    expect(a.store!.holdingOf('burak@example.com'), 200);
+    expect(a.store!.holdingOf('ayse@example.com'), 100);
+
     // Silme de yayılır.
     await a.store!.deletePerson(
       a.store!.people.firstWhere((p) => p.name == 'Can'),

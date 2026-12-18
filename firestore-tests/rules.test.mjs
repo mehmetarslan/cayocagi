@@ -179,6 +179,13 @@ describe('veri yazma', () => {
     await assertSucceeds(deleteDoc(doc(f, 'ocaks', OCAK, 'people', 'p2')));
   });
 
+  test('yönetici para teslimi kaydeder, yabancı kaydedemez', async () => {
+    const h = { id: 'h1', from: 'a@x.com', to: 'b@x.com', amount: 500 };
+    await assertSucceeds(setDoc(doc(db('admin'), 'ocaks', OCAK, 'handovers', 'h1'), h));
+    await assertFails(setDoc(doc(db('stranger'), 'ocaks', OCAK, 'handovers', 'h2'), h));
+    await assertFails(getDoc(doc(db('stranger'), 'ocaks', OCAK, 'handovers', 'h1')));
+  });
+
   test('yabancı veri yazamaz/silemez', async () => {
     const f = db('stranger');
     await assertFails(setDoc(doc(f, 'ocaks', OCAK, 'people', 'p9'), { name: 'Hacker' }));

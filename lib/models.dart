@@ -95,7 +95,8 @@ class Payment {
     this.exempt = false,
     this.fee,
     required this.date,
-  });
+    Map<String, double>? collectedBy,
+  }) : collectedBy = collectedBy ?? {};
 
   final String personId;
   final MonthKey month;
@@ -109,6 +110,16 @@ class Payment {
   double? fee;
   DateTime date;
 
+  /// Parayı hangi yöneticinin aldığı: e-posta -> tutar. Kısmi ödemeleri farklı
+  /// yöneticiler alabilir. Toplamı [amount]'tan azsa kalan "kayıtsız"dır
+  /// (eski sürüm kayıtları, yerel mod).
+  final Map<String, double> collectedBy;
+
+  double get unassigned {
+    final r = amount - collectedBy.values.fold(0.0, (s, v) => s + v);
+    return r > 0.001 ? r : 0;
+  }
+
   Map<String, dynamic> toJson() => {
     'personId': personId,
     'month': month,
@@ -116,6 +127,10 @@ class Payment {
     'exempt': exempt,
     'fee': fee,
     'date': date.toIso8601String(),
+    if (collectedBy.isNotEmpty)
+      'collectedBy': [
+        for (final e in collectedBy.entries) {'by': e.key, 'amount': e.value},
+      ],
   };
 
   factory Payment.fromJson(Map<String, dynamic> j) => Payment(
@@ -125,6 +140,10 @@ class Payment {
     exempt: (j['exempt'] as bool?) ?? false,
     fee: (j['fee'] as num?)?.toDouble(),
     date: DateTime.parse(j['date'] as String),
+    collectedBy: {
+      for (final c in ((j['collectedBy'] as List?) ?? const []).cast<Map>())
+        c['by'] as String: (c['amount'] as num).toDouble(),
+    },
   );
 }
 
@@ -136,6 +155,7 @@ class Expense {
     this.category,
     this.description = '',
     required this.amount,
+    this.paidBy,
   });
 
   final String id;
@@ -148,6 +168,9 @@ class Expense {
   String description;
   double amount;
 
+  /// Parayı kasadan kim harcadı (yönetici e-postası). Yerel modda boş.
+  String? paidBy;
+
   /// Listede gösterilecek başlık.
   String get title => category ?? description;
 
@@ -157,6 +180,7 @@ class Expense {
     'category': category,
     'description': description,
     'amount': amount,
+    if (paidBy != null) 'paidBy': paidBy,
   };
 
   factory Expense.fromJson(Map<String, dynamic> j) => Expense(
@@ -165,6 +189,52 @@ class Expense {
     category: j['category'] as String?,
     description: (j['description'] as String?) ?? '',
     amount: (j['amount'] as num).toDouble(),
+    paidBy: j['paidBy'] as String?,
+  );
+}
+
+/// Yöneticiler arası para teslimi (ör. Ali kasadaki 1.500 ₺'yi Veli'ye verdi).
+class Handover {
+  Handover({
+    required this.id,
+    required this.date,
+    required this.from,
+    required this.to,
+    required this.amount,
+    this.note = '',
+    this.recordedBy,
+  });
+
+  final String id;
+  final DateTime date;
+
+  /// Parayı veren ve alan yöneticinin e-postası.
+  final String from;
+  final String to;
+  final double amount;
+  final String note;
+
+  /// Kaydı giren yönetici.
+  final String? recordedBy;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'date': date.toIso8601String(),
+    'from': from,
+    'to': to,
+    'amount': amount,
+    'note': note,
+    if (recordedBy != null) 'recordedBy': recordedBy,
+  };
+
+  factory Handover.fromJson(Map<String, dynamic> j) => Handover(
+    id: j['id'] as String,
+    date: DateTime.parse(j['date'] as String),
+    from: j['from'] as String,
+    to: j['to'] as String,
+    amount: (j['amount'] as num).toDouble(),
+    note: (j['note'] as String?) ?? '',
+    recordedBy: j['recordedBy'] as String?,
   );
 }
 

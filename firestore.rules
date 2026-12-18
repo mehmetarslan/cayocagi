@@ -29,6 +29,11 @@ service cloud.firestore {
       return signedIn() && myEmail() in ocakData(ocakId).adminEmails;
     }
 
+    // Ocağın alt koleksiyonları.
+    function dataCollection(c) {
+      return c in ['people', 'payments', 'expenses', 'groups', 'handovers'];
+    }
+
     function validOcak(d) {
       return d.keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'adminEmails', 'createdAt', 'settings'])
         && d.keys().hasAll(['name', 'ownerUid', 'ownerEmail', 'adminEmails', 'settings'])
@@ -66,15 +71,15 @@ service cloud.firestore {
 
       allow delete: if isOwner();
 
-      // Ocağın verisi: kişiler, ödemeler, harcamalar, gruplar.
+      // Ocağın verisi: kişiler, ödemeler, harcamalar, gruplar, para teslimleri.
       match /{collection}/{docId} {
-        allow read: if collection in ['people', 'payments', 'expenses', 'groups']
+        allow read: if dataCollection(collection)
           && isAdminOf(ocakId);
-        allow create, update: if collection in ['people', 'payments', 'expenses', 'groups']
+        allow create, update: if dataCollection(collection)
           && isAdminOf(ocakId)
           && request.resource.data.size() <= 20
           && docId.size() <= 100;
-        allow delete: if collection in ['people', 'payments', 'expenses', 'groups']
+        allow delete: if dataCollection(collection)
           && isAdminOf(ocakId);
       }
     }

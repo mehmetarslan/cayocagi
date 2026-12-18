@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'format.dart';
+import 'main.dart';
 import 'models.dart';
 import 'screens/settings_screen.dart';
 
@@ -330,6 +331,55 @@ class NoticeBanner extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Yönetici seçimi (bulut modu): parayı alan, harcayan, teslim eden...
+class AdminPicker extends StatelessWidget {
+  const AdminPicker({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.exclude,
+  });
+
+  final String label;
+  final String? value;
+  final ValueChanged<String?> onChanged;
+
+  /// Listede gösterilmeyecek kişi (ör. parayı veren, alan listesinde olmaz).
+  final String? exclude;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = StoreScope.of(context);
+    final me = store.actor;
+    final choices = [
+      ...{?value, ...store.holderChoices},
+    ].where((e) => e != exclude).toList();
+    return DropdownButtonFormField<String>(
+      initialValue: choices.contains(value) ? value : null,
+      key: ValueKey('$label-$value-$exclude'),
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: const Icon(Icons.person_pin_outlined),
+        border: const OutlineInputBorder(),
+      ),
+      items: [
+        for (final e in choices)
+          DropdownMenuItem(
+            value: e,
+            child: Text(
+              e == me ? '${store.nameOf(e)} (ben)' : store.nameOf(e),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      validator: (v) => v == null ? 'Seçin' : null,
+      onChanged: onChanged,
     );
   }
 }

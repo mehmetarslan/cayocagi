@@ -13,6 +13,7 @@ import '../store.dart';
 ///   ocaks/{ocakId}/payments/{personId_ay}
 ///   ocaks/{ocakId}/expenses/{id}
 ///   ocaks/{ocakId}/groups/{id}
+///   ocaks/{ocakId}/handovers/{id}     yöneticiler arası para teslimi
 ///
 /// Her değişiklikte yalnızca değişen belgeler yazılır; böylece iki yönetici
 /// aynı anda farklı kayıtları düzenlerse birbirinin işini ezmez.
@@ -76,8 +77,11 @@ class FirestoreSync implements StoreSync {
                 };
                 if (!ready.isCompleted) ready.complete();
               },
+              // Ocağa erişim yoksa ocak belgesinin dinleyicisi zaten haber
+              // verir. Burada hata, kuralları henüz yayınlanmamış yeni bir
+              // koleksiyon olabilir: ocak yine de açılsın.
               onError: (Object e) {
-                if (!ready.isCompleted) ready.completeError(e);
+                if (!ready.isCompleted) ready.complete();
               },
             ),
       );

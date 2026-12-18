@@ -275,6 +275,8 @@ class _PaymentTile extends StatelessWidget {
         PayStatus.unpaid => '${money(fee)} bekleniyor',
         PayStatus.exempt => 'Bu ay muaf',
       },
+      if (status != PayStatus.exempt)
+        ?collectorsText(store, store.paymentFor(person.id, month)),
       if (pastDebt > 0) 'Eski borç: ${money(pastDebt)}',
     ].join(' • ');
 
@@ -293,10 +295,10 @@ class _PaymentTile extends StatelessWidget {
           StatusChip(status),
           Checkbox(
             value: status == PayStatus.paid || status == PayStatus.exempt,
-            onChanged: (v) {
+            onChanged: (v) async {
               if (v == true) {
                 store.markPaidFull(person, month);
-              } else {
+              } else if (await confirmUndoPayment(context, person, month)) {
                 store.clearPayment(person, month);
               }
             },
@@ -311,6 +313,50 @@ class _PaymentTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Ali tahsil etti" / "Ali 150 ₺, Veli 150 ₺". Takip yoksa null.
+String? collectorsText(AppStore store, Payment? pay) {
+  if (!store.tracksHolders || pay == null || pay.amount <= 0) return null;
+  final parts = pay.collectedBy;
+  if (parts.isEmpty) return null;
+  if (parts.length == 1 && pay.unassigned == 0) {
+    return '${store.nameOf(parts.keys.first)} tahsil etti';
+  }
+  return 'Tahsil: ${[for (final e in parts.entries) '${store.nameOf(e.key)} ${money(e.value)}', if (pay.unassigned > 0) 'kayıtsız ${money(pay.unassigned)}'].join(', ')}';
+}
+
+/// Ödeme/muafiyet kaydını kaldırmadan önce onay ister.
+Future<bool> confirmUndoPayment(
+  BuildContext context,
+  Person person,
+  MonthKey month,
+) {
+  final store = StoreScope.read(context);
+  final pay = store.paymentFor(person.id, month);
+  if (pay == null) return Future.value(true);
+  if (pay.exempt) {
+    return confirm(
+      context,
+      title: 'Muafiyet kaldırılsın mı?',
+      message:
+          '${person.name} için ${monthLabel(month)} muafiyeti kaldırılacak ve '
+          'ödeme bekleniyor olarak görünecek.',
+      okText: 'Kaldır',
+      destructive: true,
+    );
+  }
+  final who = collectorsText(store, pay);
+  return confirm(
+    context,
+    title: 'Ödeme geri alınsın mı?',
+    message:
+        '${person.name} kişisinin ${monthLabel(month)} ödemesi '
+        '(${money(pay.amount)}) geri alınacak ve ödemedi olarak görünecek.'
+        '${who == null ? '' : '\n\n$who.'}\n\nEmin misiniz?',
+    okText: 'Geri al',
+    destructive: true,
+  );
 }
 
 /// Bir kişinin bir aylık ödemesini düzenleme penceresi.
@@ -328,78 +374,103 @@ Future<void> showPaymentSheet(
     ),
   );
   final formKey = GlobalKey<FormState>();
+  var collector = store.actor;
 
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.of(ctx).viewInsets.bottom + 16,
-      ),
-      child: Form(
-        key: formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(person.name, style: Theme.of(ctx).textTheme.titleLarge),
-            Text('${monthLabel(month)} • Aylık ücret: ${money(fee)}'),
-            if (existing != null)
-              Text(
-                existing.exempt
-                    ? 'Muaf olarak işaretlendi (${dateLabel(existing.date)})'
-                    : 'Son işlem: ${dateLabel(existing.date)}',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-            const SizedBox(height: 16),
-            MoneyField(
-              controller: ctrl,
-              label: 'Ödenen tutar',
-              helper: 'Eksik ödemede kalan tutar borç olarak görünür',
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              icon: const Icon(Icons.check),
-              label: const Text('Ödemeyi kaydet'),
-              onPressed: () {
-                if (!formKey.currentState!.validate()) return;
-                store.setPayment(person, month, parseMoney(ctrl.text)!);
-                Navigator.pop(ctx);
-              },
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.beach_access_outlined),
-                    label: const Text('Bu ay muaf'),
-                    onPressed: () {
-                      store.setExempt(person, month);
-                      Navigator.pop(ctx);
-                    },
-                  ),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          MediaQuery.of(ctx).viewInsets.bottom + 16,
+        ),
+        child: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(person.name, style: Theme.of(ctx).textTheme.titleLarge),
+              Text('${monthLabel(month)} • Aylık ücret: ${money(fee)}'),
+              if (existing != null)
+                Text(
+                  existing.exempt
+                      ? 'Muaf olarak işaretlendi (${dateLabel(existing.date)})'
+                      : 'Son işlem: ${dateLabel(existing.date)}',
+                  style: Theme.of(ctx).textTheme.bodySmall,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.undo),
-                    label: const Text('Kaydı sil'),
-                    onPressed: existing == null
-                        ? null
-                        : () {
-                            store.clearPayment(person, month);
-                            Navigator.pop(ctx);
-                          },
-                  ),
+              if (collectorsText(store, existing) case final who?)
+                Text(who, style: Theme.of(ctx).textTheme.bodySmall),
+              const SizedBox(height: 16),
+              MoneyField(
+                controller: ctrl,
+                label: 'Ödenen tutar',
+                helper: 'Eksik ödemede kalan tutar borç olarak görünür',
+              ),
+              if (store.tracksHolders) ...[
+                const SizedBox(height: 12),
+                AdminPicker(
+                  label: 'Parayı alan yönetici',
+                  value: collector,
+                  onChanged: (v) => setState(() => collector = v),
                 ),
               ],
-            ),
-          ],
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.check),
+                label: const Text('Ödemeyi kaydet'),
+                onPressed: () {
+                  if (!formKey.currentState!.validate()) return;
+                  store.setPayment(
+                    person,
+                    month,
+                    parseMoney(ctrl.text)!,
+                    collector: collector,
+                  );
+                  Navigator.pop(ctx);
+                },
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.beach_access_outlined),
+                      label: const Text('Bu ay muaf'),
+                      onPressed: () {
+                        store.setExempt(person, month);
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.undo),
+                      label: const Text('Kaydı sil'),
+                      onPressed: existing == null
+                          ? null
+                          : () async {
+                              if (!await confirmUndoPayment(
+                                ctx,
+                                person,
+                                month,
+                              )) {
+                                return;
+                              }
+                              store.clearPayment(person, month);
+                              if (ctx.mounted) Navigator.pop(ctx);
+                            },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),

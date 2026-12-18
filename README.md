@@ -66,6 +66,13 @@ Uygulama Firebase ile bulutta çalışır (ücretsiz Spark planı yeterlidir):
 - Tüm yöneticiler kişi, ödeme, harcama ve grupları **eş zamanlı** düzenler; değişiklikler
   diğer telefonlara anında yansır. İnternet yokken de çalışır, bağlantı gelince eşitlenir.
 - Bulut öncesinden telefonda kalan veriler, ilk ocak kurulurken buluta aktarılabilir.
+- **Parayı kim aldı?** Ödeme işaretlendiğinde parayı alan yönetici kaydedilir (çizelgede
+  "Ayşe tahsil etti" yazar; ödeme penceresinden başka yönetici de seçilebilir). Harcamada da
+  parayı kasadan kimin verdiği tutulur.
+- **Para kimde?** Kasa ekranında kasadaki paranın hangi yöneticide ne kadar olduğu görünür.
+  Para elden başka yöneticiye verilince **Teslim et** ile kaydedilir. Kasa devri ve eski
+  kayıtlardaki para ocak kurucusunda sayılır.
+- Ödemenin tiki kaldırılırken onay sorulur.
 - `lib/firebase_options.dart` boşsa uygulama eskisi gibi yalnızca telefonda (girişsiz) çalışır.
 
 ### Güvenlik
